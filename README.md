@@ -1,115 +1,111 @@
-# Screen Atlas · 影视检索与个性化推荐
+# Screen Atlas
 
-搜一部电影不难，难的是说清楚自己想找的那一点相似。看完《盗梦空间》，想继续看梦境里的故事，又想换成动画，该怎么搜？
+A bilingual discovery app for **41,840 films and TV shows**. Browse 737 collections, build private lists, and adjust how closely recommendations follow a favorite title.
 
-在 Screen Atlas 里打开作品，滑到 **相关推荐**，选中 **梦境与潜意识**，再把滑块向“跨题材探索”拖动。保留的主题限定候选范围，滑块调节其他部分可以变多远。比如《红辣椒》仍然围绕梦境展开，表现形式已经换成动画。每张海报下都会标出这条联系。
+Start with *Inception*, keep the theme of dreams, and let the format change. *Paprika* is a natural next pick. Screen Atlas lets you pin the part of a story you care about, then shows what connects each recommendation to your starting point.
 
-![每日推荐与类型频道](docs/discover.png)
+[Run locally](#run-locally) · [Explore the ranking methods](#how-recommendations-work) · [Evaluation data](data/benchmark.json) · [Deployment guide](docs/deploy.md)
 
-片库里有 **41,840 部作品**，其中真人电影 21,082 部、真人剧集 11,677 部、动画电影 4,385 部、动画剧集 4,696 部。首页每天选六部，再按偏好和当天的片库候选选出三个类型频道。鼠标悬停可以先看梗概，点进去读完整收录的剧情、查演职员表和观看途径，往下就能继续找片。
+![Daily picks and personalized genre channels in Screen Atlas](docs/discover.png)
 
-![作品详情与观看入口](docs/title.png)
+## Run locally
 
-## 本地运行
-
-Windows 下双击 [start.cmd](start.cmd) 即可。也可以在仓库目录运行下面的命令，需要 Python 3.10 或以上版本，只用标准库。
+Double-click [start.cmd](start.cmd) on Windows or run the following command with Python 3.10+. The application server uses the Python standard library.
 
 ```bash
 python server.py
 ```
 
-默认地址为 [127.0.0.1:8766](http://127.0.0.1:8766/)。端口被占用时，查看终端打印的地址。需要手动指定端口时可用 `python server.py --port 8877 --no-browser`。
+Open [localhost on port 8766](http://127.0.0.1:8766/). If the port is busy, use the address printed in the terminal. To choose a port and skip automatic browser launch, run `python server.py --port 8877 --no-browser`.
 
-[账号、验证码和管理员设置](docs/accounts.md) · [从本机到公网的部署步骤](docs/deploy.md) · [片源与数据覆盖](docs/data.md)
+The local version supports guest libraries and separate user accounts. See [accounts and email verification](docs/accounts.md) for administrator setup and [deployment](docs/deploy.md) for public hosting requirements.
 
-## 片库与个人片单
+## Finding something to watch
 
-- **找系列**　试试搜“哈利波特3”。点海报上的“系列”能按年份展开八部电影。加上年份、题材等条件后，展开列表也会跟着变化。现有 737 组系列，部分衍生作和重拍版的归组还需要人工核对。
-- **避开不想看的题材**　“更多筛选”支持一次排除多个题材。恐怖程度还可以单独选，例如只接受一点恐怖氛围，或只看微恐。分级根据题材、剧情关键词和部分片名规则估计，“完全避开”也可能漏掉个别镜头。
-- **记录偏好**　访客片单存在浏览器里。注册本地账号后，在同一台电脑运行的服务上可以切换用户，账号与访客的片单彼此独立。想找回看过的电影，直接搜片名即可，搜索默认保留看过的条目。
-- **整理收藏**　可以给“周五晚上看的电影”和“期末之后补的长剧”各建一份私人片单。同一部作品可放进多份片单，删掉其中一份不会影响另外的收藏。
-- **写短评**　每人每部作品可留一条带星级的短评，重写会替换旧评分。管理员可以隐藏和恢复评论，普通用户页面只显示已公开的内容。
+- **Daily discovery.** Six daily picks and three genre channels draw from 21,082 live-action films, 11,677 live-action shows, 4,385 animated films, and 4,696 animated shows.
+- **Search and filters.** Search in English or Chinese, exclude several genres at once, or set a tolerance for horror. Intensity estimates use metadata and plot keywords, so individual scenes can slip through.
+- **Series navigation.** Expand a collection in release order. Filters apply inside the collection, and sequels share a slot before pagination. Some remakes and spin-offs still need manual review.
+- **Title pages.** Hover over a poster for a synopsis. Open it for the full available plot, cast, crew, and viewing links. Direct title pages, regional availability lookups, and platform searches are labeled separately.
+- **Personal libraries.** A film can belong to several private lists. Each account can leave one editable rating and review per title. Moderators can hide or restore reviews.
 
-![按上映顺序展开系列作品](docs/series.png)
-
-## 推荐逻辑与设计过程
-
-看过一部恐怖片，可能只是陪朋友去的。把这条记录和主动点下的“感兴趣”算成同一票，下一屏就很容易偏离口味。所以看过只加 0.5，想看加 2，感兴趣加 3，不喜欢记为 −4，优先于同一部的其他反馈。标记看过会移出想看，仍可保留感兴趣。
-
-这些信号按题材、主题、作品形式和系列汇总。首页用偏好分调整热度排序，默认隐藏看过和不喜欢的作品。选择某部具体作品后，内容相似度占主导，个人偏好只微调分数。系列在分页之前折叠，续集不会把整页挤满。
-
-### 从一个人的选择到共同偏好
-
-新账号没有历史，先按日期轮换不同形式的作品。片单收藏、喜欢与评分会逐渐改变日推。公开评分按人数平滑，避免只有一条五星评价的新片占据榜首。共同偏好只统计同意参与的账号，至少三人同时偏好两部作品，才给这对作品增加关联权重。每个账号对同一部作品的重复操作会合并，评论正文不用于推断情绪。
-
-登录 Cookie 用于维持会话。浏览记录默认关闭，开启后作为弱信号，同一部作品半小时内重复点开只记一次。撤回授权会清除浏览记录。后台每小时清理过期数据并重算推荐统计，修改片单、标记或评论后会提前刷新。管理员可在管理中心查看最近一次刷新时间和历史实验。
-
-![固定主题并调节推荐的发散程度](docs/explore.png)
-
-### 相似度是怎么来的
-
-最早的版本只比较标签重合度。问题很快出现在“相似”这个词上。两部作品可能都有“家庭”和“疾病”，但这两条线索很难概括《绝命毒师》。另一个例子是英文简介里的 *dream*。有人想进入别人的梦境，也有人只是梦想成为歌手。
-
-于是把简介中的具体主题和宽泛题材分开处理，给常见线索较低的权重，并对容易混淆的表达做了单独处理。排序时又遇到了另一个问题。单看每一部都相关，合起来却很像在反复推荐同一部电影。探索滑块就是在这一步加入的。
-
-这一版把实验里的四种打分方式放回同一套候选和筛选流程，还增加了双片检索。选择两部作品后，候选必须与双方都有正相关分，按两边得分的调和平均值排序。这样只和其中一部特别接近的候选很难占满前排。两栏的分类仍以第一部为准。
-
-| 方法 | 排序依据 |
+| Title details and viewing options | A collection in release order |
 | --- | --- |
-| 标签匹配 | 题材、关键词、主题及主创特征的加权相似度 |
-| TF-IDF | 在标题与简介上构造稀疏向量，补入高频共现词，用倒排索引累加余弦相似度 |
-| TF-IDF + MMR | 每选入一部作品，更新剩余候选与已有片单的最大相似度，降低重复内容的优先级 |
-| 主题探索 | 综合主题、题材、文本与经过票数平滑的评分，再进行多样性重排 |
+| ![Title page](docs/title.png) | ![Series view](docs/series.png) |
 
-两种支持滑块的方法分别在每栏前 120 个候选里重排。把滑块往右拖会加重相似内容的惩罚。相邻刻度仍可能得到相同的片单。
+## How recommendations work
 
-## 片单越多样，越容易发现新作品吗？
+An early version matched overlapping tags. *Breaking Bad* could match almost anything labeled “family” and “illness.” The word *dream* was another trap. Entering someone else's dream and dreaming of becoming a singer make for very different stories.
 
-早期版本做过一次盲测。20 位参与者分别看了三种方法的同类与跨类片单，每份有 5 部作品，共收回 120 条评价。下面是跨类栏的平均值，每行有 20 份评价。
+The retrieval pipeline separates specific themes from broad genres, downweights common clues, and handles ambiguous expressions. A shared filter stage feeds two recommendation columns. One keeps the original format and medium. The other changes at least one of them.
 
-| 历史盲测 | 相关性（1–5） | 多样性（1–5） | 每份片单标记的新发现数 |
+![Pinned themes and the exploration slider on a title page](docs/explore.png)
+
+| Ranker | How it selects titles |
+| --- | --- |
+| Weighted tags | Compare genres, keywords, themes, and creative credits. |
+| TF-IDF | Expand title and synopsis terms with frequent co-occurrences, then accumulate cosine similarity through an inverted index. |
+| TF-IDF + MMR | Penalize candidates that closely resemble an already selected title using maximal marginal relevance. |
+| Theme exploration | Combine themes, genres, text, and vote-smoothed ratings before reranking for variety. |
+
+The last two rankers rerank up to 120 candidates per column. Moving the slider toward exploration increases the penalty for repetition. Adjacent settings can produce the same list.
+
+**Two-title search** requires positive similarity to both starting titles and ranks candidates by the harmonic mean of the two scores. A close match to one film can only compensate so much for a weak connection to the other. The first title determines the two columns.
+
+## Personalization and community signals
+
+Watching a film with friends says less about personal taste than explicitly liking it. The profile gives a watched title +0.5, a watchlist entry +2, and an interest mark +3. A dislike overrides other marks on the title with −4. These signals influence daily picks more strongly than title-to-title recommendations.
+
+New accounts start with a daily rotation. As feedback accumulates, the app smooths public ratings by vote count. A pair of titles gains a community preference signal only when at least three opted-in accounts favor both. Repeated actions are consolidated. Review text is excluded from sentiment scoring.
+
+Session cookies keep users signed in. Browsing history is off by default. When enabled, repeat visits to the same title count once per 30 minutes. Withdrawing permission clears that history. While the service is running, an hourly job clears expired data and refreshes statistics. Library and review changes trigger earlier updates. Administrators can inspect the latest refresh and past experiments.
+
+## Does a more varied list lead to more discoveries?
+
+In a [blind study of an earlier version](data/study.json), 20 participants rated five-title lists from three rankers in both columns, yielding 120 evaluations. The cross-format results below average 20 responses per method.
+
+| Historical ranker | Relevance / 5 | Diversity / 5 | New discoveries per list |
 | --- | ---: | ---: | ---: |
-| 标签匹配 | 2.60 | 3.15 | 1.55 |
-| 文本向量 | 2.20 | 3.25 | 1.45 |
-| 向量 + 多样性重排 | 2.15 | 3.35 | 0.90 |
+| Tags | 2.60 | 3.15 | **1.55** |
+| Text vectors | 2.20 | 3.25 | 1.45 |
+| Vectors + diversity reranking | 2.15 | **3.35** | 0.90 |
 
-多样性得分最高的那一组，平均发现数反而最低。这也是保留探索滑块的原因，用户有时想看熟悉的题材，有时愿意换一种风格。盲测只有四个起点，结果适合用来提出问题。新版主题探索和双片检索还没有经过新一轮盲测。
+The lists rated most diverse produced the fewest reported discoveries. That finding motivated a user-controlled slider. The study covered four starting titles. Theme exploration and two-title search were added later and have yet to undergo a new blind test.
 
-### 当前版本的离线对照
+<details>
+<summary>Current offline benchmark · 40 starting titles and four rankers</summary>
 
-在重建片库中按四类作品各抽 10 部作为起点，固定随机种子 486、评分下限 6.0、探索程度 0.5，关闭个性化，每栏取 5 部。每种方法输出 80 份片单。这里看的是列表内部的特征距离和覆盖数量。
+Ten starting titles per catalog category were sampled with seed 486. Each method generated 80 five-title lists with a rating floor of 6.0, exploration set to 0.5, and personalization disabled.
 
-| 跨类栏 | 200 个位置中的不同作品数 | 列表内平均距离 ILD |
+| Cross-format results | Unique titles in 200 slots | Mean intra-list distance |
 | --- | ---: | ---: |
-| 标签匹配 | 198 | 0.8584 |
+| Tags | 198 | 0.8584 |
 | TF-IDF | 191 | 0.7846 |
 | TF-IDF + MMR | 191 | 0.8381 |
-| 主题探索 | 182 | 0.8130 |
+| Theme exploration | 182 | 0.8130 |
 
-ILD 先对一份片单内所有作品对的距离取平均，再跨起点取平均。距离等于 1 减去重排中用到的冗余度，包含文本余弦和题材、关键词、主题的 Jaccard 相似度。由于评价和排序共用特征，MMR 在这项指标上有直接优势。主题探索的覆盖量更小，下一轮盲测可以重点观察它能否换来更具体的内容关联。
-
-[完整离线记录与起点](data/benchmark.json) · [历史盲测汇总](data/study.json)
-
-## 项目实现与代码结构
-
-项目中主要做了三部分工作。先将不同片源里的中英文片名、剧情和系列信息整理成同一份索引，再实现同类和跨类两条检索路径，最后把片单反馈、筛选器和实验对照接到同一个本地应用里。
-
-| 文件 | 主要内容 |
-| --- | --- |
-| [features.py](features.py) · [themes.py](themes.py) | 文本清理、主题规则、共现扩展、TF-IDF 权重和压缩索引构建 |
-| [engine.py](engine.py) | 中英文检索、候选召回、双片打分、同类与跨类划分、重排和内容证据 |
-| [library.py](library.py) · [discovery.py](discovery.py) | 系列归组、筛选、每日片单、带主题约束的相关推荐 |
-| [signals.py](signals.py) | 社区评分、共同偏好、定时清理和推荐统计 |
-| [metadata.py](metadata.py) | 分块读取长简介与主创资料，区分作品页、地区查询与平台搜索 |
-| [accounts.py](accounts.py) · [community.py](community.py) | 会话、邮箱验证、私人片单、短评、管理员审核 |
-| [server.py](server.py) · [web/](web) | WSGI 接口、响应式双语页面、筛选、个人片单和实验结果展示 |
-| [benchmark.py](benchmark.py) · [test_atlas.py](test_atlas.py) · [test_library.py](test_library.py) | 分层抽样、片单多样性统计、推荐约束与接口测试 |
+Intra-list distance averages pairwise distances within each list, then averages across starting titles. The measure uses one minus redundancy, combining text cosine similarity with Jaccard similarity over genres, keywords, and themes. MMR uses the same features during ranking, giving it a direct advantage on this metric. [Benchmark records](data/benchmark.json) include the starting titles.
 
 ```bash
 python -m unittest -v
 python benchmark.py --out comparison.json
 ```
 
-片库从 [Netflix 历史快照](https://www.kaggle.com/datasets/victorsoeiro/netflix-tv-shows-and-movies) 扩展到 [TMDB 电影](https://www.kaggle.com/datasets/asaniczka/tmdb-movies-dataset-2023-930k-movies)、[剧集](https://www.kaggle.com/datasets/asaniczka/full-tmdb-tv-shows-dataset-2023-150k-shows) 和 [Cinemeta](https://v3-cinemeta.strem.io/manifest.json) 等来源，结合 [系列元数据](https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset)、[豆瓣译名](https://www.kaggle.com/datasets/william18652/douban-movies)、[番组资料](https://github.com/bangumi-data/bangumi-data) 和 [TVmaze](https://www.tvmaze.com/api) 补充检索信息。评分取自各自快照，优先使用 IMDb，再用 TMDB 或豆瓣，详情页会标明来源。尚无中文简介的作品展示原文。
+</details>
 
-本地附带压缩索引和 300 张海报缩略图，其余海报由浏览器在需要时联网加载。图片和剧情资料归各自权利人所有。账号数据、原始问卷和完整数据源均不在仓库里。早期实验没有保留完整片目，不能用当前索引重建旧问卷。自建片库的字段说明见[索引与本地媒体](docs/data.md)。
+## System layout
+
+| Components | Responsibility |
+| --- | --- |
+| [features.py](features.py) · [themes.py](themes.py) | Normalize text, extract themes, and build the compressed retrieval index. |
+| [engine.py](engine.py) | Search bilingual titles, score candidates, rerank, and explain matches. |
+| [library.py](library.py) · [discovery.py](discovery.py) | Apply filters, group collections, and generate daily and theme-guided picks. |
+| [signals.py](signals.py) · [metadata.py](metadata.py) | Refresh community statistics and load detailed metadata and viewing links on demand. |
+| [accounts.py](accounts.py) · [community.py](community.py) | Manage sessions, verification, lists, reviews, and moderation. |
+| [server.py](server.py) · [web](web/) | Serve the WSGI API and responsive bilingual interface. |
+| [benchmark.py](benchmark.py) · [Ranking tests](test_atlas.py) · [Library tests](test_library.py) | Measure diversity and check recommendation constraints and API behavior. |
+
+## Catalog sources
+
+The original [Netflix snapshot](https://www.kaggle.com/datasets/victorsoeiro/netflix-tv-shows-and-movies) was expanded with TMDB [films](https://www.kaggle.com/datasets/asaniczka/tmdb-movies-dataset-2023-930k-movies) and [series](https://www.kaggle.com/datasets/asaniczka/full-tmdb-tv-shows-dataset-2023-150k-shows), [Cinemeta](https://v3-cinemeta.strem.io/manifest.json), [collection metadata](https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset), [Douban aliases](https://www.kaggle.com/datasets/william18652/douban-movies), [Bangumi](https://github.com/bangumi-data/bangumi-data), and [TVmaze](https://www.tvmaze.com/api). Snapshot ratings prefer IMDb, then TMDB or Douban. Title pages identify the source.
+
+The repository includes a compressed index and 300 poster thumbnails. Other posters load online as needed. Images and plot material belong to their respective rights holders. User accounts, raw surveys, and full source datasets are excluded. The original study catalog was only partially preserved. See [catalog coverage and local media](docs/data.md) for details.
