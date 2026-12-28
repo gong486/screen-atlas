@@ -5,27 +5,34 @@ import json
 import mimetypes
 import threading
 import webbrowser
+from collections import Counter
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
+from accounts import TTL, Accounts, valid_marks
 from engine import ROOT, Catalog
 from features import GENRES
+from library import FORMATS, browse
 from themes import EN_MOTIFS
 
 
-def create(port=8766, media=None):
+def create(port=8766, media=None, database=ROOT / "local/accounts.sqlite3"):
+    accounts = Accounts(database)
     catalog = Catalog(media=media)
     meta = {
         "count": len(catalog.cards),
         "genres": GENRES,
+        "formats": FORMATS,
+        "counts": Counter(w["category"] for w in catalog.cards.values()),
         "themes": EN_MOTIFS,
         "study": json.loads((ROOT / "data/study.json").read_text("utf8")),
         "benchmark": json.loads((ROOT / "data/benchmark.json").read_text("utf8"))["rows"],
     }
 
     class Handler(BaseHTTPRequestHandler):
-        def send(self, body, mime="application/json; charset=utf-8", code=200):
+        def send(self, body, mime="application/json; charset=utf-8", code=200, cookie=None):
             if not isinstance(body, bytes):
                 body = json.dumps(body, ensure_ascii=False).encode()
             self.send_response(code)
@@ -37,8 +44,13 @@ def create(port=8766, media=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+                "default-src 'self'; img-src 'self' https://image.tmdb.org https://images.metahub.space https://*.doubanio.com https://static.tvmaze.com; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
             )
+            if cookie is not None:
+                self.send_header(
+                    "Set-Cookie",
+                    f"atlas={cookie}; Max-Age={TTL if cookie else 0}; HttpOnly; SameSite=Strict; Path=/api/",
+                )
             self.end_headers()
             try:
                 self.wfile.write(body)
@@ -47,6 +59,58 @@ def create(port=8766, media=None):
 
         def log_message(self, *args):
             pass
+
+        def do_POST(self):
+            host = self.headers.get("Host", "")
+            if (
+                host
+                not in (
+                    f"127.0.0.1:{self.server.server_port}",
+                    f"localhost:{self.server.server_port}",
+                )
+                or self.headers.get("Origin", "http://" + host) != "http://" + host
+                or self.headers.get_content_type() != "application/json"
+            ):
+                return self.send({"error": "Invalid origin"}, code=403)
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                if not 0 < n <= 1500000:
+                    raise ValueError
+                body = json.loads(self.rfile.read(n))
+                if not isinstance(body, dict):
+                    raise ValueError
+                if self.path == "/api/browse":
+                    return self.send(
+                        browse(catalog, body, valid_marks(body.get("marks", {}), catalog.cards))
+                    )
+                if self.path not in (
+                    "/api/me",
+                    "/api/mark",
+                    "/api/login",
+                    "/api/register",
+                    "/api/logout",
+                ):
+                    return self.send({"error": "Not found"}, code=404)
+                jar = SimpleCookie(self.headers.get("Cookie", ""))
+                token = jar["atlas"].value if "atlas" in jar else ""
+                result, cookie = accounts.handle(self.path[5:], body, token, catalog.cards)
+                return self.send(result, cookie=cookie)
+            except (
+                KeyError,
+                ValueError,
+                TypeError,
+                AttributeError,
+                OverflowError,
+                CookieError,
+            ) as e:
+                return self.send(
+                    {
+                        "error": str(e)
+                        if isinstance(e, ValueError) and str(e).endswith("。")
+                        else "Invalid request"
+                    },
+                    code=400,
+                )
 
         def do_GET(self):
             try:
@@ -88,12 +152,10 @@ def create(port=8766, media=None):
                     return self.send(
                         {"seeds": [catalog.cards[t] for t in (seed, second) if t], "lanes": lanes}
                     )
-                if path.startswith("/poster/") and media:
+                if path.startswith("/poster/"):
                     key = path.removeprefix("/poster/")
                     if key in catalog.cards and catalog.cards[key].get("poster"):
-                        return self.send(
-                            (media / "web/posters" / f"{key}.jpg").read_bytes(), "image/jpeg"
-                        )
+                        return self.send(catalog.posters[key].read_bytes(), "image/jpeg")
                 if path in ("/", "/app.js", "/style.css", "/index.html"):
                     name = path[1:] or "index.html"
                     return self.send(
@@ -111,9 +173,7 @@ def create(port=8766, media=None):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument(
-        "--media", type=Path, help="Optional local catalog with descriptions and posters"
-    )
+    cli.add_argument("--media", type=Path, help="Optional local poster archive")
     cli.add_argument("--port", type=int, default=8766)
     cli.add_argument("--no-browser", action="store_true")
     args = cli.parse_args()

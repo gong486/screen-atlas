@@ -1,4 +1,4 @@
-"""Build a compact search index. Original summaries and cast names stay with the source."""
+"""Build a compact search index. Keep short previews and sparse feature vectors."""
 
 import argparse
 import collections
@@ -113,6 +113,12 @@ STOP = {
     "very",
 }
 GENRES = {
+    "adventure": "冒险",
+    "mystery": "悬疑",
+    "talk": "访谈",
+    "musical": "歌舞",
+    "soap": "肥皂剧",
+    "news": "新闻",
     "action": "动作",
     "animation": "动画",
     "comedy": "喜剧",
@@ -163,6 +169,57 @@ def motifs(text, genres):
     return sorted(found)
 
 
+def intensity(r):
+    """A filter hint, not a content rating. A genre exclusion always takes precedence."""
+    g = set(r["genres"])
+    if (
+        r["title"]
+        in {
+            "The Shining",
+            "The Conjuring",
+            "It",
+            "Get Out",
+            "Hereditary",
+            "The Ring",
+            "The Exorcist",
+            "The Grudge",
+            "Saw",
+        }
+        and "horror" in g
+    ):
+        return 3
+    if "horror" in g:
+        return 2 if g & {"comedy", "family"} else 3
+    if r["title"] in {
+        "Spirited Away",
+        "Coraline",
+        "Monster House",
+        "The Nightmare Before Christmas",
+    } or r.get("series", "").startswith("Harry Potter"):
+        return 2 if r["title"] in {"Coraline", "Monster House"} else 1
+    text = r["synopsis"] + " " + (r.get("zh_plot") or "")
+    if re.search(
+        r"\b(?:haunted house|zombies?|exorcism|demonic|paranormal|horror|evil spirit|terrifying creature|ghosts?|possessed by)\b|闹鬼|惊悚|恐怖|恶灵|丧尸|厉鬼",
+        text,
+        re.I,
+    ):
+        return 1 if "family" in g else 2
+    if re.search(
+        r"\b(?:creepy|sinister|nightmares?|spooky|eerie|haunting|supernatural|monsters?|vampires?)\b|诡异|阴森|噩梦|阴魂|怪物",
+        text,
+        re.I,
+    ):
+        return 1
+    return 0
+
+
+def preview(s, n):
+    text = " ".join((s or "").split())
+    if len(text) <= n:
+        return text
+    return text[:n].rstrip() + "…"
+
+
 def build(raw, aliases, translations):
     docs = [collections.Counter(terms(r["synopsis"])) for r in raw]
     df = collections.Counter(t for d in docs for t in d)
@@ -202,9 +259,19 @@ def build(raw, aliases, translations):
             )
         }
         row.update(
-            zh=translations.get(wid, {}).get("title_zh")
+            zh=r.get("zh")
+            or translations.get(wid, {}).get("title_zh")
             or next(iter(aliases.get(wid, [])), r["title"]),
-            aliases=aliases.get(wid, []),
+            aliases=r.get("aliases") or aliases.get(wid, []),
+            description=preview(r["synopsis"], 380),
+            description_zh=preview(
+                r.get("zh_plot") or translations.get(wid, {}).get("synopsis_zh"), 200
+            ),
+            series=r.get("series", ""),
+            cover=r.get("cover", ""),
+            horror=intensity(r),
+            pop=r.get("pop", 0),
+            douban_score=r.get("douban_score"),
             genres=genres,
             tags=tags,
             keys=keys,

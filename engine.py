@@ -7,6 +7,7 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
+from library import affinity, popularity
 from themes import WEIGHTS
 
 ROOT = Path(__file__).resolve().parent
@@ -36,25 +37,27 @@ class Catalog:
         self.vectors = {}
         self.searchable = {}
         self.features = {}
-        self.media = media
-        descriptions = {}
+        self.series = defaultdict(list)
+        self.popularity = {}
+        self.posters = {}
+        paths = [ROOT / "web/posters"]
         if media:
-            data = media / "backend/data/works.json"
-            local = media / "web/l10n.js"
-            descriptions = {r["work_id"]: r["synopsis"] for r in json.loads(data.read_text("utf8"))}
-            translated = json.loads(local.read_text("utf8").split("=", 1)[-1].strip().rstrip(";"))[
-                "works"
-            ]
+            paths.append(media / "web/posters")
+        for folder in paths:
+            for f in folder.glob("*.jpg"):
+                self.posters[f.stem] = f
         for row in rows:
             k = row["work_id"]
             if not re.fullmatch(r"jw_[a-z]+\d+", k) or k in self.cards:
                 raise ValueError(f"Unexpected catalog key {k}")
-            if media:
-                row["description"] = descriptions.get(k, "")
-                row["description_zh"] = translated.get(k, {}).get("synopsis_zh", "")
-                row["poster"] = (media / "web/posters" / f"{k}.jpg").is_file()
+            row["poster"] = k in self.posters
+            row["rating"] = row["imdb_score"] or row["tmdb_score"] or row["douban_score"] or 0
+            self.popularity[k] = popularity(row)
+            if row["series"]:
+                self.series[row["series"]].append(k)
+            row["zh"] = row["zh"] or row["title"]
             self.searchable[k] = tuple(
-                clean(t) for t in [row["title"], row["zh"], *row.pop("aliases")]
+                clean(t) for t in [row["title"], row["zh"], *row.pop("aliases"), row["series"]]
             )
             self.features[k] = tuple(set(row[name]) for name in ("genres", "tags", "keys"))
             for name, postings in self.index.items():
@@ -66,6 +69,23 @@ class Catalog:
                 else:
                     self.vectors["b" + k] = values
             self.cards[k] = row
+        for name, keys in self.series.items():
+            # These collections have unambiguous release order and no spin-offs in the index.
+            if name not in {
+                "Harry Potter · 哈利·波特",
+                "John Wick · 疾速追杀",
+                "The Matrix · 黑客帝国",
+                "The Conjuring · 招魂",
+                "阿凡达",
+                "头脑特工队",
+                "Inside Out · 头脑特工队",
+                "哪吒之魔童",
+            }:
+                continue
+            for n, k in enumerate(sorted(keys, key=lambda k: self.cards[k]["year"]), 1):
+                if name.startswith("John Wick") and len(keys) != 4:
+                    continue
+                self.searchable[k] += tuple(clean(part) + str(n) for part in name.split(" · "))
 
     def search(self, q="", category="", offset=0, limit=20):
         term = clean(q)
@@ -118,8 +138,8 @@ class Catalog:
                 genre = sum(3 if t in {"drama", "family", "comedy"} else 10 for t in common) / max(
                     10, sum(3 if t in {"drama", "family", "comedy"} else 10 for t in ga)
                 )
-                n = card["imdb_votes"] or 0
-                quality = (n * (card["imdb_score"] or 0) + 3000 * 6.5) / (n + 3000) / 10
+                n = card["imdb_votes"] or card["pop"] * 50
+                quality = (n * (card["rating"]) + 3000 * 6.5) / (n + 3000) / 10
                 rel = (0.42 * motif + 0.24 * genre + 0.24 * min(1, cos / 0.25) + 0.10 * quality) * (
                     0.5 + 0.7 * quality
                 )
@@ -149,7 +169,17 @@ class Catalog:
         return {"tags": sorted(ta & tb), "genres": sorted(ga & gb), "words": sorted(ka & kb)}
 
     def rank(
-        self, seed, second="", mode="discovery", x=0.5, k=5, minimum=0, avoid=False, exclude=()
+        self,
+        seed,
+        second="",
+        mode="discovery",
+        x=0.5,
+        k=5,
+        minimum=0,
+        avoid=False,
+        exclude=(),
+        check=None,
+        profile=None,
     ):
         if (
             mode not in MODES
@@ -170,7 +200,8 @@ class Catalog:
             if (
                 j in skip
                 or (avoid and "horror" in entry["genres"])
-                or (entry["imdb_score"] or 0) < minimum
+                or entry["rating"] < minimum
+                or (check and not check(entry))
             ):
                 continue
             if second:
@@ -178,12 +209,25 @@ class Catalog:
                 if not other:
                     continue
                 first = 2 * first * other / (first + other)
+            if profile:
+                first *= 1 + 0.4 * affinity(entry, profile)
             lane = "same" if entry["category"] == source["category"] else "cross"
             lanes[lane].append((j, first))
         result = {}
+        shown = set()
         for lane, pool in lanes.items():
             pool.sort(key=lambda p: (-p[1], p[0]))
-            candidates = pool[:120]
+            candidates = []
+            series = shown.copy()
+            for key, val in pool:
+                group = self.cards[key]["series"]
+                if group and group in series:
+                    continue
+                if group:
+                    series.add(group)
+                candidates.append((key, val))
+                if len(candidates) == 120:
+                    break
             chosen = []
             if not candidates:
                 result[lane] = {"items": [], "count": 0}
@@ -198,6 +242,7 @@ class Catalog:
                     return rel / top - weight * penalty[j]
 
                 j, rel = max(candidates, key=score)
+                shown.add(self.cards[j]["series"])
                 chosen.append(
                     {
                         "work": self.cards[j],

@@ -8,6 +8,11 @@
 [
   {
     "work_id": "jw_tm1234",
+    "zh": "末班站台",
+    "aliases": ["终点站台"],
+    "series": "",
+    "cover": "",
+    "zh_plot": "一名铁路工人发现，自己总在同一座废弃车站醒来。",
     "title": "The Last Platform",
     "synopsis": "A railway worker discovers a time loop at a deserted station.",
     "genres": ["scifi", "drama"],
@@ -28,17 +33,12 @@
 python features.py works.json --aliases aliases.json --out custom.json.gz
 ```
 
-服务默认读取 `data/index.json.gz`。更换索引时，记得一起更新 `web/app.js` 的四个快捷入口，重新运行 `benchmark.py`。内置实验使用每类 10 个起点，需要每类至少 10 部作品。历史盲测仅适用于原实验。
+服务默认读取 `data/index.json.gz`。用自己的片库替换时，重新运行 `python benchmark.py` 生成对照数据。每类至少需要 10 部作品才能做分层抽样。
 
-## 可选的本地媒体
+索引构建接收已经合并的作品记录。当前快照优先按 IMDb 编号匹配已有片目，再参考标准化标题、年份和电影或剧集类型。没有共同编号的跨语言记录仍可能重名或重复。系列来自片源提供的合集名、标题规则和人工别名。自定义片库中，让同系列各部使用相同的 `series` 字符串即可。
 
-```text
-media/
-  backend/data/works.json
-  web/l10n.js
-  web/posters/<work_id>.jpg
-```
+`cover` 可填写 TMDB、Metahub、TVmaze 或豆瓣图片的 HTTPS 地址。插入本地海报时，路径为 `web/posters/<work_id>.jpg`。也可用 `python server.py --media media` 指定附加目录，程序会优先查找 `media/web/posters/<work_id>.jpg`。没有本地文件时才请求远程海报。图片加载失败仍可通过片名打开简介。缩略图和译文齐全的作品优先进入每日精选。
 
-`l10n.js` 的格式为 `window.SCREEN_L10N = {"works":{"jw_tm1234":{"title_zh":"末班站台","synopsis_zh":"……"}}};`。程序只解析等号后的 JSON。传入 `--translations media/web/l10n.js` 可以在构建索引时使用这些译名。
+## 本地数据
 
-运行 `python server.py --media media` 后，服务根据作品 ID 查找原文、译文和已有图片。缺少海报时继续使用几何封面。媒体文件不会改变推荐排序。只使用有权展示的内容，向他人提供服务前另行确认数据授权。
+默认服务仅监听回环地址。注册信息、登录会话和片单保存在 `local/accounts.sqlite3`，不提交到 Git。密码使用独立随机盐和 PBKDF2-HMAC-SHA256 处理。访客记录留在当前浏览器的本地存储，换端口会使用另一份访客记录。这个版本供本机使用，不直接作为公网账号服务部署。

@@ -7,22 +7,6 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '"': '&quot;',
   "'": '&#39;'
 } [c]));
-const dialog = $('#sheet'),
-  seeds = ['jw_tm92641', 'jw_ts4', 'jw_tm134967', 'jw_ts3371'];
-let eng = false,
-  page = 'home',
-  ui, presets, current, secondary = '',
-  seed = seeds[0],
-  mode = 'discovery',
-  level = .5,
-  min = 6,
-  avoid = false;
-let historySet = new Set(),
-  saved = [],
-  watched = [],
-  request = 0,
-  searches = 0,
-  records = new Map();
 const t = (a, b) => eng ? b : a;
 const title = w => eng ? w.title : w.zh.replace(/（暂译）$/, '');
 const category = c => eng ? ({
@@ -52,272 +36,6 @@ function safeRead(key) {
   }
 }
 
-function save() {
-  try {
-    localStorage.setItem('atlas-saved', JSON.stringify(saved));
-    localStorage.setItem('atlas-watched', JSON.stringify(watched))
-  } catch {}
-}
-// Geometry is seeded by the title ID, so changing the order never changes a cover.
-function art(w, wide = false) {
-  const n = Number(w.work_id.replace(/\D/g, '')),
-    variant = n % 5;
-  const colors = [
-    ['#292144', '#ad8aff', '#e5ff9a'],
-    ['#43243b', '#ec7857', '#ffd7a4'],
-    ['#092d3b', '#20a999', '#ffe191'],
-    ['#402044', '#d75891', '#ffc9a4'],
-    ['#202852', '#678afa', '#c6e6ff'],
-    ['#441d18', '#db4430', '#ffc05f']
-  ][Math.floor(n / 7) % 6];
-  const [bg, mid, light] = wide ? ['#31235e', '#8569ef', '#dfef9d'] : colors;
-  const layers = (size, fn) => Array.from({
-    length: size
-  }, (_, i) => fn(i)).join('');
-  const design = [
-    layers(11, i =>
-      `<rect x="${9+i*4}" y="${9+i*4}" width="${102-i*8}" height="${102-i*8}" transform="rotate(${i*4} 60 60)" fill="none" stroke="${mid}" stroke-width="2.3"/>`
-      ),
-    layers(14, i =>
-      `<ellipse rx="${13+i*3}" ry="52" cx="60" cy="60" stroke="${mid}" stroke-width="1.6" transform="rotate(${i*6} 60 60)" fill="none"/>`
-      ),
-    layers(10, i =>
-      `<path d="M-5 ${8+i*9}Q30 ${110+i*3} 64 ${42+i*5}T135 ${50+i*6}" stroke="${mid}" stroke-width="3" fill="none"/>`
-      ),
-    layers(17, i =>
-      `<path d="M${i*10-30} 115 L${52+i} 47 L${i*10-20} -8" fill="none" stroke="${mid}" stroke-width="3"/>`
-      ),
-    layers(11, i =>
-      `<circle cx="${43+i*2}" cy="57" r="${12+i*4}" stroke="${mid}" stroke-width="2" fill="none"/>`)
-  ];
-  return `<svg viewBox="${wide?'0 0 177 68':'0 0 120 150'}" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="170" fill="${bg}"/><g transform="${wide?'translate(60 -26)':'rotate('+(n%51-25)+' 60 60)'}">${design[variant]}<circle cx="${38+n%48}" cy="${31+n%36}" r="${6+n%11}" fill="${light}"/></g></svg>`;
-}
-
-function poster(w, score = false) {
-  const cover = w.poster ? `<img loading="lazy" src="/poster/${w.work_id}" alt="">` :
-    `${art(w)}<span class="serial">SA / ${w.year}</span><b>${esc(w.title)}</b>`;
-  return `<span class="poster">${cover}${score&&w.imdb_score?`<span class="badge">★ ${w.imdb_score}</span>`:''}</span>`;
-}
-
-function nav() {
-  document.documentElement.lang = eng ? 'en' : 'zh-CN';
-  $('#tabs').innerHTML = [
-      ['home', t('发现影片', 'Discover')],
-      ['saved', t('想看', 'Watchlist') + ' ' + saved.length],
-      ['lab', t('实验室', 'Lab')]
-    ].map(([id, label]) => `<button data-page="${id}" class="${id===page?'active':''}">${label}</button>`)
-    .join('');
-  $('#search').innerHTML =
-    `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>${t('搜索片名或别名','Search titles')}</span>`;
-  $('#search').ariaLabel = t('搜索片名或别名', 'Search titles');
-  $('#lang').textContent = t('EN', '中文');
-  $('#foot').innerHTML =
-    `Screen Atlas　 /　${ui.count.toLocaleString()} ${t('部作品 · 评分为历史快照，部分中文片名为暂译。想看和已看仅保存在此浏览器。','titles · Historical ratings. Preferences stay in this browser.')}`;
-}
-
-function renderControls() {
-  const options = Object.keys({
-    discovery: 1,
-    baseline: 1,
-    vector: 1,
-    diverse: 1
-  });
-  const tunable = ['discovery', 'diverse'].includes(mode);
-  $('#tuning').innerHTML =
-    `<select id="mode" aria-label="Strategy">${options.map(m=>`<option value="${m}" ${mode===m?'selected':''}>${method(m)}</option>`).join('')}</select>
- <div class="range"><span>${t('相似','Similar')}</span><input aria-label="Exploration" type="range" min="0" max="100" step="5" id="level" value="${100*level}" ${tunable?'':'disabled'}><span>${t('探索','Explore')} <output>${tunable?Math.round(100*level):'—'}</output></span></div>
- <select id="min" aria-label="IMDb">${[0,6,7,8,9].map(n=>`<option value="${n}" ${n===min?'selected':''}>${n?'IMDb ≥ '+n+'.0':t('不限评分','All ratings')}</option>`).join('')}</select>
- <label class="check"><input type="checkbox" id="avoid" ${avoid?'checked':''}>${t('避开恐怖','No horror')}</label>
- <button class="refresh push" id="more">↻　${t('换一批','Refresh')}</button><button id="reset">${t('重置已看与筛选','Reset filters & history')}</button>`;
-  $('#level').oninput = e => $('output').textContent = e.target.value;
-  $('#tuning').onchange = () => {
-    mode = $('#mode').value;
-    level = Number($('#level').value) / 100;
-    min = Number($('#min').value);
-    avoid = $('#avoid').checked;
-    load()
-  };
-  $('#more').onclick = () => {
-    for (const id of records.keys()) historySet.add(id);
-    load()
-  };
-  $('#reset').onclick = () => {
-    historySet.clear();
-    watched = [];
-    save();
-    mode = 'discovery';
-    level = .5;
-    min = 6;
-    avoid = false;
-    load()
-  };
-}
-
-function cues(c) {
-  return [...c.tags.map(k => eng ? ui.themes[k] : k), ...c.words, ...c.genres.map(g => eng ? g : ui.genres[
-    g])].filter(Boolean);
-}
-
-function card(entry) {
-  const w = entry.work,
-    id = w.work_id,
-    added = saved.includes(id);
-  records.set(id, entry);
-  const reason = entry.cues?.map(c => cues(c).slice(0, 2).join(' · ') || t('内容向量关联', 'Feature match')).join(
-    '  ×  ');
-  return `<article class="card"><button class="show" data-show="${id}">${poster(w,true)}<h3>${esc(title(w))}</h3><small>${w.year}　·　${category(w.category)}</small>${reason?`<p class="reason">${esc(reason)}</p>`:''}</button><button class="bookmark ${added?'in':''}" data-save="${id}" aria-label="${t('想看','Watchlist')} ${esc(title(w))}" aria-pressed="${added}">${added?'✓':'+'}</button></article>`;
-}
-
-function hero() {
-  const a = current.seeds[0],
-    b = current.seeds[1];
-  $('#featured').innerHTML =
-    `<div class="strip"><span class="label">${t('快速选片','Quick picks')}</span>${presets.map(w=>`<button data-seed="${w.work_id}" class="${w.work_id===seed?'active':''}">${esc(title(w))}</button>`).join('')}</div>
- <div class="hero"><div class="art">${art(a,true)}</div>${a.poster?poster(a):''}<div class="hero-copy"><div class="eyebrow">${b?'Double feature':'Now exploring'}</div><h1>${esc(title(a))}${b?' × '+esc(title(b)):''}</h1>
- <p class="sub">${b?t('结合两部作品的共同线索，按第一部作品划分同类与跨类。','Matched to both titles, grouped relative to the first.'):esc([eng?'':a.title,a.year,category(a.category),...a.genres.map(g=>eng?g:ui.genres[g])].filter(Boolean).join('　·　'))}</p>
- <button id="pair">${b?t('移除第二部','Remove second'):t('＋ 加入另一部','＋ Add second title')}</button><button id="about">${t('影片详情','Details')}</button></div></div>`;
-  $('#pair').onclick = () => b ? choose(seed) : search(true);
-  $('#about').onclick = () => detail({
-    work: a
-  });
-}
-async function load() {
-  const tick = ++request;
-  nav();
-  $('#discover').hidden = page !== 'home';
-  $('#other').hidden = page === 'home';
-  $('#error').textContent = '';
-  try {
-    if (page === 'lab') return lab();
-    if (page === 'saved') {
-      const items = await get('works', {
-        ids: [...saved].reverse().join(',')
-      });
-      if (tick !== request) return;
-      records.clear();
-      $('#other').innerHTML =
-        `<div class="top"><h2>${t('我的想看片单','Watchlist')}</h2></div><div class="grid">${items.map(work=>card({work})).join('')||t('用影片右上角的 + 收藏。','Use + on a title to save it.')}</div>`;
-      return;
-    }
-    renderControls();
-    $('#lanes').setAttribute('aria-busy', 'true');
-    $('#notice').textContent = t('正在匹配…', 'Matching…');
-    const next = await get('recommend', {
-      id: seed,
-      second: secondary,
-      x: level,
-      mode,
-      min,
-      avoid: Number(avoid),
-      exclude: [...watched, ...historySet].join(',')
-    });
-    if (tick !== request) return;
-    const compare = current && current.seeds.map(x => x.work_id).join() == next.seeds.map(x => x.work_id)
-      .join();
-    const before = new Set(Object.values(current?.lanes || {}).flatMap(l => l.items.map(x => x.work
-      .work_id)));
-    current = next;
-    hero();
-    records.clear();
-    $('#lanes').innerHTML = ['same', 'cross'].map((key, i) => {
-      const group = next.lanes[key];
-      return `<section><div class="top"><h2><i>0${i+1}</i>${i?t('跨类发现','Across formats'):t('同类佳作','Same format')}</h2><p>${i?t('电影与剧集、真人与动画之间的延伸','A different medium or format'):t('作品形态与表现形式均相同','Same medium and format')}</p></div>
- <div class="grid">${group.items.map(card).join('')||t('没有匹配，请放宽筛选。','No matches. Try fewer filters.')}</div></section>`;
-    }).join('');
-    const fresh = [...records.keys()].filter(k => !before.has(k)).length;
-    $('#notice').textContent = (compare ? t('新增 ' + fresh + ' 部　·　', 'New picks ' + fresh + '  ·  ') : '') +
-      t('共推荐 ' + records.size + ' 部，点击影片查看推荐依据。', 'Showing ' + records.size +
-        ' titles. Select one to see the evidence.');
-  } catch (e) {
-    if (tick === request) $('#error').textContent = e.message
-  } finally {
-    if (tick === request) $('#lanes').setAttribute('aria-busy', 'false')
-  }
-}
-
-function modal(name, html) {
-  $('#panel').innerHTML =
-    `<div class="top"><h2>${name}</h2><button class="close" aria-label="Close">×</button></div>${html}`;
-  $('.close').onclick = () => dialog.close();
-  if (!dialog.open) dialog.showModal();
-  dialog.scrollTop = 0;
-}
-
-function choose(id, other = '') {
-  seed = id;
-  secondary = other;
-  historySet.clear();
-  page = 'home';
-  dialog.close();
-  load();
-  window.scrollTo(0, 0);
-}
-
-function detail({
-  work: w,
-  cues: why
-}) {
-  const plot = eng ? w.description : w.description_zh;
-  const match = (why || []).map((c, i) =>
-    `<p><b>${esc(title(current.seeds[i]))}</b>　${esc(cues(c).join(' · ')||t('向量或主创特征相近，未命中共同主题。','Feature match without a shared theme.'))}</p>`
-    ).join('');
-  modal(t('影片详情', 'Title details'), `<div class="details">${poster(w)}<div><h2>${esc(title(w))}</h2><small>${esc(w.title)} · ${w.year} · ${esc(w.region)}</small>
- <p>IMDb ${w.imdb_score??'—'}　 TMDB ${w.tmdb_score??'—'}</p>
- <p>${esc([...w.genres.map(g=>eng?g:ui.genres[g]),...w.tags.map(k=>eng?ui.themes[k]:k)].join(' · '))}</p>
- ${plot?`<p>${esc(plot)}</p>${eng?'':'<small>中文简介含机器翻译</small>'}`:''}</div></div>
- ${match?`<div class="explain"><b>${t('共同线索','Shared cues')}</b>${match}<small>${t('来自题材、主题词和简介关键词，供核对内容关联。','Shared genres, themes and keywords.')}</small></div>`:''}
- <div class="actions"><button class="primary" data-seed="${w.work_id}">${t('以此片为起点','Explore from here')}</button><button data-save="${w.work_id}">${saved.includes(w.work_id)?t('移出想看','Unsave'):t('＋ 想看','Save')}</button>
- ${why?`<button id="watched">${t('已看过','Already seen')}</button>`:''}</div>`);
-  if (why) $('#watched').onclick = () => {
-    watched = [...new Set([...watched, w.work_id])].slice(-200);
-    save();
-    dialog.close();
-    load()
-  };
-}
-
-function search(pair = false) {
-  let offset = 0;
-  modal(pair ? t('选第二部影片', 'Add a second title') : t('搜索与浏览', 'Find a title'),
-    `<div class="row"><input id="q" class="field" placeholder="${t('输入片名或别名','Title or alias')}"><select id="cat">${['','真人电影','真人剧集','动画电影','动画剧集'].map(c=>`<option value="${c}">${c?category(c):t('全部类型','All formats')}</option>`).join('')}</select></div><div class="results"></div><div id="extra"></div>`
-    );
-  async function lookup() {
-    const tick = ++searches;
-    try {
-      const data = await get('search', {
-        q: $('#q').value,
-        category: $('#cat').value,
-        offset
-      });
-      if (tick !== searches || !$('.results')) return;
-      const list = data.items.filter(w => !pair || w.work_id !== seed);
-      $('.results').innerHTML = list.map(w =>
-        `<button data-${pair?'second':'seed'}="${w.work_id}">${poster(w)}<span><strong>${esc(title(w))}</strong><small>${esc(w.title)}　·　${w.year}　·　${category(w.category)}</small></span></button>`
-        ).join('') || t('没有其他符合条件的作品', 'No other matches');
-      $('#extra').innerHTML =
-        `<button id="prev" ${offset?'':'disabled'}>←</button>　${Math.floor(offset/20)+1} / ${Math.max(1,Math.ceil(data.total/20))}　<button id="next" ${offset+20>=data.total?'disabled':''}>→</button>`;
-      $('#prev').onclick = () => {
-        offset -= 20;
-        lookup();
-        dialog.scrollTop = 0
-      };
-      $('#next').onclick = () => {
-        offset += 20;
-        lookup();
-        dialog.scrollTop = 0
-      };
-    } catch (e) {
-      if ($('.results')) $('.results').textContent = e.message
-    }
-  }
-  $('#q').oninput = $('#cat').onchange = () => {
-    offset = 0;
-    lookup()
-  };
-  $('#q').focus();
-  lookup();
-}
-
 function lab() {
   function table(rows, labels, keys) {
     return `<div class="scroll"><table><thead><tr><th>${t('方法','Method')}</th><th>${t('栏目','Lane')}</th>${labels.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td>${method(r.mode)}</td><td>${r.lane==='same'?t('同类','Same'):t('跨类','Cross')}</td>${keys.map(k=>'<td>'+r[k]+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -330,51 +48,478 @@ function lab() {
  <article><h2>${t('当前版本的离线对照','Offline comparison')}</h2><p>${t('每类随机抽 10 个起点，共 40 个。每栏最多 200 个位置，去重数为不同作品总数。ILD 越大，片单中作品的平均特征距离越大。该指标与重排器共用相似度定义。','40 stratified seeds, up to 200 slots per lane. ILD uses the same distance as reranking. It describes feature variety, not viewer satisfaction.')}</p>
  ${table(ui.benchmark,[t('填充数','Slots'),t('去重数','Unique'),'ILD'],['filled','unique','ild'])}</article>`;
 }
-document.addEventListener('click', e => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  const d = b.dataset;
-  if (d.page) {
-    page = d.page;
-    load()
+
+const dialog = $('#sheet'),
+  records = new Map()
+let ui, eng = localStorage.getItem('atlas-lang') === 'en',
+  user = '',
+  marks = {},
+  page = 'home',
+  req = 0,
+  timer, flashTimer
+let seed = '',
+  second = '',
+  mode = 'discovery',
+  x = .5,
+  omit = [],
+  offset = 0,
+  shelf = 'want',
+  expanded = false
+const defaults = () => ({
+  category: '',
+  genre: '',
+  deny: [],
+  fear: '',
+  min: '',
+  from: '',
+  to: '',
+  sort: '',
+  q: '',
+  hideSearch: false,
+  hide: true
+})
+let filters = defaults()
+const labels = () => ({
+  want: t('想看', 'Watchlist'),
+  like: t('感兴趣', 'Interested'),
+  seen: t('看过', 'Watched'),
+  skip: t('不喜欢', 'Dislike')
+})
+const genres = g => eng ? ({
+  scifi: 'Sci-Fi',
+  documentation: 'Documentary'
+} [g] || g[0].toUpperCase() + g.slice(1)) : ui.genres[g] || g
+
+function guest() {
+  const raw = localStorage.getItem('atlas-guest')
+  if (raw) return JSON.parse(raw)
+  return Object.fromEntries([...safeRead('saved').map(k => [k, ['want']]), ...safeRead('watched').map(k => [k,
+    ['seen']
+  ])])
+}
+async function post(path, body = {}) {
+  const res = await fetch('/api/' + path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(body)
+  })
+  const result = await res.json()
+  if (!res.ok) throw Error(result.error || t('操作未完成', 'Request failed'))
+  return result
+}
+
+function showError(e) {
+  const box = dialog.open ? $('#message') : $('#error');
+  (box || $('#error')).textContent = e.message
+}
+
+function toast(msg) {
+  $('#toast').textContent = msg;
+  $('#toast').hidden = false;
+  clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => $('#toast').hidden = true, 1800)
+}
+
+function options(items, selected) {
+  return Object.entries(items).map(([key, label]) =>
+    `<option value="${esc(key)}" ${String(selected)===key?'selected':''}>${esc(label)}</option>`).join('')
+}
+
+function select(name, label, items, value = filters[name]) {
+  return `<label>${label}<select data-filter="${name}">${options(items,value)}</select></label>`
+}
+const btn = (a, k, txt, on = false) =>
+  `<button data-${a}="${esc(k)}" aria-pressed="${on}">${esc(txt)}</button>`
+
+function layout() {
+  document.documentElement.lang = eng ? 'en' : 'zh-CN'
+  $('#lang').textContent = t('EN', '中文')
+  $('#account').textContent = user || t('登录 / 注册', 'Sign in')
+  $('#tabs').innerHTML = Object.entries({
+    home: t('发现', 'Discover'),
+    list: t('我的片单', 'Library'),
+    lab: t('实验室', 'Lab')
+  }).map(([k, v]) => btn('page', k, v, page === k)).join('')
+  $('#discover').hidden = page === 'lab'
+  $('#other').hidden = page !== 'lab'
+  $('#foot').textContent = t('Screen Atlas   /   评分优先采用 IMDb，缺失时使用 TMDB 或豆瓣。详情中标注来源。',
+    'Screen Atlas   /   IMDb scores where available, otherwise TMDB or Douban. Sources in details.')
+  clearTimeout(timer);
+  if (page === 'lab') {
+    req++;
+    lab();
+    return
   }
-  if (d.seed) choose(d.seed);
-  if (d.second) choose(seed, d.second);
-  if (d.show) detail(records.get(d.show));
-  if (d.save) {
-    const id = d.save;
-    saved = saved.includes(id) ? saved.filter(k => k !== id) : [...saved, id].slice(-200);
-    save();
-    nav();
-    if (dialog.open) dialog.close();
-    if (page === 'saved') load();
-    else
-      for (const mark of document.querySelectorAll('.bookmark')) {
-        const on = saved.includes(mark.dataset.save);
-        mark.textContent = on ? '✓' : '+';
-        mark.classList.toggle('in', on);
-        mark.setAttribute('aria-pressed', String(on));
+  const names = labels()
+  $('#featured').innerHTML = page === 'list' ?
+    `<h1>${t('我的片单','My library')}</h1><div class="pills">${Object.entries(names).map(([k,v])=>btn('shelf',k,v+'  '+Object.values(marks).filter(a=>a.includes(k)).length,k===shelf)).join('')}</div>` :
+    `<div class="intro"><div><h1>${seed?t('相似作品','Similar titles'):t('探索片库','Explore the catalog')}</h1><span>${ui.count.toLocaleString()} ${t('部作品','titles')}</span></div>
+ <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+ <input id="query" type="search" maxlength="100" placeholder="${seed?t('搜索另一部作品进行双片推荐','Find a second title'):t('搜索片名、别名或系列','Search titles, aliases or collections')}" value="${esc(filters.q)}"></label></div>
+ ${seed?`<div class="pills seeds">${[seed,second].filter(Boolean).map(k=>btn('unseed',k,title(records.get(k))+'  ×',true)).join('')} ${select('mode',t('方法','Method'),Object.fromEntries(['discovery','baseline','vector','diverse'].map(k=>[k,method(k)])),mode)}<label>${t('探索度','Explore')} <input type="range" min="0" max="1" step=".1" value="${x}" data-filter="x"></label><button data-shuffle>${t('换一批','Refresh')}</button></div>`:''}`
+  $('#controls').innerHTML =
+    `<div class="pills formats">${['',...ui.formats].map(k=>btn('cat',k,k?category(k)+'  '+ui.counts[k].toLocaleString():t('全部','All'),filters.category===k)).join('')}</div>`
+  tuning()
+  refresh()
+}
+
+function tuning() {
+  let gs = Object.fromEntries(Object.keys(ui.genres).map(k => [k, genres(k)]))
+  let fear = {
+    '': t('不限', 'Any'),
+    avoid: t('排除恐怖片', 'Exclude horror'),
+    light: t('至多轻微氛围', 'Atmosphere at most'),
+    none: t('完全避开', 'No cues'),
+    atmo: t('仅恐怖氛围', 'Atmosphere only'),
+    mild: t('仅微恐', 'Mild only'),
+    full: t('仅典型恐怖片', 'Full horror only')
+  }
+  const active = filters.deny.length + Number(!!filters.from) + Number(!!filters.to)
+  $('#tuning').innerHTML =
+    `<div class="bar">
+ ${select('genre',t('题材','Genre'),{'':t('全部题材','All genres'),...gs})}
+ ${select('fear',t('恐怖程度','Horror'),fear)}
+ ${select('min',t('评分','Rating'),{'':t('不限','Any'),r6:'6.0 +',r7:'7.0 +',r8:'8.0 +',r9:'9.0 +'})}
+ ${seed&& !filters.q?'':select('sort',t('排序','Sort'),{'':t('智能推荐','For you'),popular:t('热度','Popular'),year:t('最新上映','Latest'),rating:t('评分最高','Top rated')})}
+ <button class="more" data-expand aria-expanded="${expanded}">${t('更多筛选','Filters')}${active?' ('+active+')':''} ${expanded?'−':'＋'}</button>
+ <button class="clear" data-reset>${t('重置','Reset')}</button></div>
+ ${expanded?`<div class="drawer"><div class="bar"><b>${t('上映年份','Years')}</b>${['from','to'].map(k=>`<input type="number" min="1900" max="2099" data-filter="${k}" placeholder="${k==='from'?1900:new Date().getFullYear()}" aria-label="${k}" value="${esc(filters[k])}">`).join(' – ')}
+ ${page==='home'?`<label><input type="checkbox" data-filter="${filters.q?'hideSearch':'hide'}" ${(filters.q?filters.hideSearch:filters.hide)?'checked':''}> ${t('隐藏看过和不喜欢的作品','Hide watched and disliked')}</label>`:''}</div>
+ <b>${t('排除题材 · 可多选','Exclude genres')}</b><div class="pills deny">${Object.entries(gs).map(([k,v])=>btn('deny',k,v,filters.deny.includes(k))).join('')}</div>
+ <small>${t('恐怖程度根据题材和剧情关键词估计，可能漏标。“完全避开”只保留未识别到恐怖元素的作品。','Intensity is estimated from genres and descriptions. Some scenes may be missed.')}</small></div>`:''}`
+}
+const plot = w => (!eng && w.description_zh) || w.description || w.description_zh
+
+function image(w) {
+  return `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(w.poster?'/poster/'+w.work_id:w.cover)}" alt="${esc(title(w))}">`
+}
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (img.tagName !== 'IMG') return
+  const w = records.get(img.closest('[data-id]')?.dataset.id)
+  if (w?.cover?.includes('image.tmdb.org') && !img.dataset.retry) {
+    img.dataset.retry = '1';
+    img.src = w.cover.replace('/w342/', '/w500/');
+    return
+  }
+  img.hidden = true;
+  img.parentElement.classList.add('missing')
+}, true)
+
+function card(w) {
+  const id = w.work_id;
+  records.set(id, w)
+  const flags = marks[id] || []
+  const grouped = w.size > 1
+  return `<article class="card" data-id="${id}">
+ <div class="poster"><button class="open" data-open="${id}"><span class="fallback">${esc(title(w))}</span>${image(w)}
+ <span class="summary"><strong>${esc(title(w))}</strong><span>${esc(plot(w))}</span><em>${t('查看详情','Details')} →</em></span></button>
+ ${w.rating?`<span class="score">★ ${w.rating.toFixed(1)}</span>`:''}
+ <button class="save" data-mark="want" aria-label="${t('想看','Watchlist')}" aria-pressed="${flags.includes('want')}">${flags.includes('want')?'✓':'＋'}</button>
+ ${grouped?`<button class="group" data-group="${id}">▤ ${t('系列','Series')} · ${w.size}</button>`:''}</div>
+ <button class="name" data-open="${id}" title="${esc(title(w))}">${esc(title(w))}</button>
+ <small>${w.year} · ${category(w.category)}${w.genres.filter(g=>g!=='animation').slice(0,1).map(g=>' · '+genres(g)).join('')}</small>
+ ${flags.length?`<div class="flags">${flags.map(k=>labels()[k]).join(' · ')}</div>`:''}</article>`
+}
+const grid = ws => `<div class="grid">${ws.map(card).join('')}</div>`
+
+function params() {
+  return {
+    ...filters,
+    marks,
+    offset,
+    fear: ({
+      none: '0',
+      atmo: '1',
+      mild: '2',
+      full: '3'
+    })[filters.fear] || filters.fear,
+    min: filters.min.slice(1),
+    hide: page === 'home' && (filters.q ? filters.hideSearch : filters.hide),
+    shelf: page === 'list' ? shelf : '',
+    seed: filters.q ? '' : seed,
+    second,
+    mode,
+    x,
+    omit
+  }
+}
+async function refresh() {
+  let serial = ++req
+  $('#error').textContent = ''
+  $('#lanes').setAttribute('aria-busy', 'true')
+  try {
+    const p = params(),
+      data = await post('browse', p)
+    if (serial !== req) return
+    const empty =
+      `<div class="empty">${page==='list'&&!Object.keys(marks).length?t('打开一部作品，标记想看、感兴趣或看过。','Open a title to start a list.'):t('没有匹配的作品，试试减少筛选条件或换用原名。','No matches. Try the original title or fewer filters.')} <button data-reset>${t('重置筛选','Clear filters')}</button></div>`
+    $('#pager').innerHTML = ''
+    if (data.lanes) {
+      $('#notice').textContent = t('点击海报查看推荐依据。', 'Open a title to see shared features.')
+      $('#lanes').innerHTML = Object.entries(data.lanes).map(([k, l]) =>
+        `<h2>${k==='same'?t('同类佳作','Same format'):t('跨类发现','Across formats')}</h2>${l.items.length?grid(l.items.map(i=>({...i.work,cues:i.cues}))):empty}`
+        ).join('')
+    } else {
+      if (!data.items.length && offset > 0) {
+        offset = 0;
+        return refresh()
       }
+      const msg = seed && filters.q ? t('打开作品后选择「加入双片推荐」', 'Open a title to add it as a second seed') :
+        filters.q ? t('搜索结果', 'Search results') : page === 'list' ? labels()[shelf] : filters.sort ? t('片库',
+          'Catalog') : Object.keys(marks).length ? t('根据你的片单推荐', 'Based on your library') : t('今日精选',
+          'Daily picks')
+      $('#notice').innerHTML =
+        `<b>${msg}</b><span>${data.matches.toLocaleString()} ${t('部作品','titles')}${data.matches>data.total?t(' · 同系列已折叠',' · Series grouped'):''}</span>`
+      $('#lanes').innerHTML = data.items.length ? grid(data.items) : empty
+      if (data.total > 24) $('#pager').innerHTML =
+        `<button data-step="-24" ${offset?'':'disabled'}>← ${t('上一页','Previous')}</button> ${1+offset/24} / ${Math.ceil(data.total/24)} <button data-step="24" ${offset+24<data.total?'':'disabled'}>${t('下一页','Next')} →</button>`
+    }
+  } catch (e) {
+    if (req === serial) showError(e)
+  } finally {
+    if (req === serial) $('#lanes').setAttribute('aria-busy', 'false')
   }
-});
-dialog.onclick = e => {
-  if (e.target === dialog) dialog.close()
-};
-$('#lang').onclick = () => {
-  if (ui) {
-    eng = !eng;
-    load()
+}
+
+function sheet(content) {
+  $('#panel').innerHTML =
+    `<button class="close" data-close aria-label="${t('关闭','Close')}">×</button>${content}<div id="message" role="alert"></div>`
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+}
+
+function detail(id) {
+  const w = records.get(id)
+  const score = w.imdb_score ? 'IMDb' : w.tmdb_score ? 'TMDB' : t('豆瓣', 'Douban')
+  const other = eng ? w.zh : w.title
+  sheet(
+    `<div class="detail" data-id="${id}"><div class="still">${image(w)}</div><div>
+ <small>${w.year}　${category(w.category)}　${w.rating?score+' ★ '+w.rating.toFixed(1):''}</small>
+ <h2>${esc(title(w))}</h2>${other!==title(w)?`<small>${esc(other)}</small>`:''}
+ <p class="meta">${w.genres.map(genres).join(' / ')}</p>
+ <p>${esc(plot(w))}</p>
+ ${(w.cues||[]).map((c,i)=>{const clues=[...c.tags.map(k=>eng?ui.themes[k]||k:k),...c.genres.map(genres),...c.words];return clues.length?`<small>${esc(title(records.get(i?second:seed)))} · ${esc(clues.join(' / '))}</small>`:''}).join('<br>')}
+ <div class="pills">${Object.entries(labels()).map(([k,v])=>btn('mark',k,v,(marks[id]||[]).includes(k))).join('')}</div>
+ <div class="actions"><button class="primary" data-similar="${id}">${t('找相似','Find similar')}</button>
+ ${seed&&id!==seed?`<button data-second="${id}">${t('加入双片推荐','Pair titles')}</button>`:''}
+ ${w.series&&w.size!==1?`<button data-group="${id}">${t('查看系列','Collection')} →</button>`:''}</div></div></div>`
+    )
+}
+async function collection(id) {
+  const w = records.get(id)
+  const data = await post('browse', {
+    ...params(),
+    seed: '',
+    group: w.series,
+    sort: '',
+    offset: 0,
+    q: ''
+  })
+  sheet(
+    `<small>${t('系列作品 · 按上映年份排列','Collection · Release order')}</small><h2>${esc(w.series)} · ${data.total}</h2>${grid(data.items)}`
+    )
+}
+
+function account(register = false) {
+  if (user) return sheet(
+    `<h2>${esc(user)}</h2><p>${t('片单保存在这台电脑上，退出后可重新登录。','Your library is stored on this computer.')}</p><button data-logout>${t('退出登录','Sign out')}</button>`
+    )
+  const action = register ? t('注册', 'Register') : t('登录', 'Sign in')
+  sheet(
+    `<h2>${action}</h2><form id="auth" data-action="${register?'register':'login'}">
+ <input aria-label="username" name="name" required minlength="2" maxlength="24" autocomplete="username" placeholder="${t('用户名','Username')}">
+ <input aria-label="password" name="password" type="password" minlength="8" maxlength="128" required autocomplete="${register?'new-password':'current-password'}" placeholder="${t('密码，至少 8 位','Password, 8+ characters')}">
+ <button class="primary">${action}</button></form>
+ <button data-auth="${register?'login':'register'}">${register?t('已有账号？登录','Sign in'):t('注册本地账号','Create local account')}</button>
+ <p>${t('账号仅在本机服务有效，访客片单单独保存。请使用独立密码。','Local accounts only. Guest lists stay separate. Use a unique password.')}</p>`
+    )
+}
+
+function resetPage(next) {
+  page = next;
+  filters = defaults();
+  offset = 0;
+  seed = second = '';
+  omit = [];
+  expanded = false
+}
+
+function session(result) {
+  user = result.name;
+  marks = user ? result.marks : guest();
+  dialog.close();
+  resetPage('home');
+  layout()
+}
+document.addEventListener('submit', async e => {
+  e.preventDefault()
+  try {
+    session(await post(e.target.dataset.action, Object.fromEntries(new FormData(e.target))))
+  } catch (err) {
+    showError(err)
   }
-};
-$('#search').onclick = () => {
-  if (ui) search()
-};
-saved = safeRead('saved');
-watched = safeRead('watched');
-Promise.all([get('info'), get('works', {
-  ids: seeds.join(',')
-})]).then(([info, start]) => {
+})
+let saving = false
+async function mark(id, k) {
+  if (saving) return
+  saving = true
+  try {
+    const f = new Set(marks[id] || [])
+    if (f.has(k)) f.delete(k)
+    else {
+      if (k === 'skip') {
+        f.delete('want');
+        f.delete('like')
+      } else if (k !== 'seen') f.delete('skip')
+      if (k === 'seen') f.delete('want')
+      if (k === 'want') f.delete('seen')
+      f.add(k)
+    }
+    if (user) marks = (await post('mark', {
+      name: user,
+      key: id,
+      flags: [...f]
+    })).marks
+    else {
+      if (f.size) marks[id] = [...f];
+      else delete marks[id]
+      localStorage.setItem('atlas-guest', JSON.stringify(marks))
+    }
+    if (dialog.open) {
+      if ($('.detail')) detail(id)
+      else document.querySelectorAll('#panel .card').forEach(c => {
+        if (c.dataset.id === id) c.outerHTML = card(records.get(id))
+      })
+    } else toast((f.has(k) ? t('已标记', 'Added') : t('已取消', 'Removed')) + ' · ' + labels()[k])
+    if (page === 'list') layout();
+    else refresh()
+  } finally {
+    saving = false
+  }
+}
+
+function update() {
+  offset = 0;
+  omit = [];
+  layout()
+}
+document.addEventListener('click', async e => {
+  if (e.target === dialog) {
+    dialog.close();
+    return
+  }
+  const b = e.target.closest('button');
+  if (!b) return
+  const d = b.dataset
+  try {
+    if ('close' in d) return dialog.close()
+    if (b.id === 'account') return account()
+    if ('auth' in d) return account(d.auth === 'register')
+    if ('logout' in d) return session(await post('logout'))
+    if (b.id === 'lang') {
+      eng = !eng;
+      localStorage.setItem('atlas-lang', eng ? 'en' : 'zh');
+      layout();
+      return
+    }
+    if (d.page) {
+      resetPage(d.page);
+      layout();
+      return
+    }
+    if (d.open) return detail(d.open)
+    if (d.group) return await collection(d.group)
+    if (d.mark) return await mark(b.closest('[data-id]').dataset.id, d.mark)
+    if (d.similar || d.second) {
+      dialog.close()
+      if (d.similar) {
+        seed = d.similar;
+        second = ''
+      } else second = d.second
+      page = 'home';
+      filters.q = '';
+      filters.category = '';
+      filters.sort = '';
+      update();
+      window.scrollTo(0, 0);
+      return
+    }
+    if (d.unseed) {
+      if (d.unseed === seed) seed = second;
+      second = '';
+      filters.q = '';
+      return update()
+    }
+    if ('cat' in d) {
+      filters.category = d.cat;
+      return update()
+    }
+    if ('shelf' in d) {
+      shelf = d.shelf;
+      return update()
+    }
+    if ('reset' in d) {
+      filters = defaults();
+      expanded = false;
+      return update()
+    }
+    if ('expand' in d) {
+      expanded = !expanded;
+      tuning();
+      return
+    }
+    if (d.deny) {
+      let set = new Set(filters.deny);
+      if (set.has(d.deny)) set.delete(d.deny);
+      else set.add(d.deny);
+      filters.deny = [...set];
+      return update()
+    }
+    if ('shuffle' in d) {
+      omit.push(...Array.from(document.querySelectorAll('#lanes .card'), el => el.dataset.id))
+      if (!$('#lanes .card')) omit = []
+      return refresh()
+    }
+    if (d.step) {
+      offset += Number(d.step);
+      refresh();
+      window.scrollTo(0, 0)
+    }
+  } catch (err) {
+    showError(err)
+  }
+})
+document.addEventListener('change', e => {
+  const el = e.target,
+    k = el.dataset.filter
+  if (!k) return
+  if (k === 'x') x = Number(el.value)
+  else if (k === 'mode') mode = el.value
+  else filters[k] = el.type === 'checkbox' ? el.checked : el.value
+  offset = 0;
+  omit = [];
+  refresh()
+})
+document.addEventListener('input', e => {
+  if (e.target.id !== 'query') return
+  filters.q = e.target.value.trim();
+  offset = 0;
+  omit = [];
+  clearTimeout(timer);
+  req++;
+  timer = setTimeout(() => {
+    if (page === 'home') {
+      if (seed || expanded) tuning();
+      refresh()
+    }
+  }, 200)
+})
+async function init() {
+  const [info, me] = await Promise.all([get('info'), post('me')])
   ui = info;
-  presets = start;
-  load()
-}).catch(e => $('#error').textContent = e.message);
+  session(me)
+}
+init().catch(showError)

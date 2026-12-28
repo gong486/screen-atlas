@@ -20,10 +20,10 @@ class Recommendations(unittest.TestCase):
     def test_catalog(self):
         self.assertEqual(
             Counter(w["category"] for w in self.c.cards.values()),
-            {"真人电影": 1841, "真人剧集": 1535, "动画电影": 225, "动画剧集": 399},
+            {"真人电影": 9053, "真人剧集": 8026, "动画电影": 3408, "动画剧集": 3561},
         )
         for w in self.c.cards.values():
-            self.assertNotIn("description", w)
+            self.assertTrue(w["description"] or w["description_zh"])
             self.assertNotIn("people", w)
 
     def test_aliases(self):
@@ -60,7 +60,7 @@ class Recommendations(unittest.TestCase):
                 for r in group["items"]:
                     w = r["work"]
                     self.assertNotIn("horror", w["genres"])
-                    self.assertGreaterEqual(w["imdb_score"], 7)
+                    self.assertGreaterEqual(w["rating"], 7)
                     self.assertNotIn(w["work_id"], exclude)
 
     def test_pair(self):
