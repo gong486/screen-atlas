@@ -1,0 +1,50 @@
+[
+  {
+    "lane": "same",
+    "mode": "baseline",
+    "n": 20,
+    "relevance": 2.4,
+    "diversity": 2.9,
+    "discovery_count": 1.6
+  },
+  {
+    "lane": "same",
+    "mode": "vector",
+    "n": 20,
+    "relevance": 2.6,
+    "diversity": 2.65,
+    "discovery_count": 1.6
+  },
+  {
+    "lane": "same",
+    "mode": "diverse",
+    "n": 20,
+    "relevance": 2.7,
+    "diversity": 2.75,
+    "discovery_count": 1.2
+  },
+  {
+    "lane": "cross",
+    "mode": "baseline",
+    "n": 20,
+    "relevance": 2.6,
+    "diversity": 3.15,
+    "discovery_count": 1.55
+  },
+  {
+    "lane": "cross",
+    "mode": "vector",
+    "n": 20,
+    "relevance": 2.2,
+    "diversity": 3.25,
+    "discovery_count": 1.45
+  },
+  {
+    "lane": "cross",
+    "mode": "diverse",
+    "n": 20,
+    "relevance": 2.15,
+    "diversity": 3.35,
+    "discovery_count": 0.9
+  }
+]
