@@ -1,0 +1,30 @@
+# This template uses a paid instance and a persistent disk. Review pricing before creating it.
+services:
+  - type: web
+    name: screen-atlas
+    runtime: python
+    plan: standard
+    numInstances: 1
+    autoDeployTrigger: 'off'
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py --public
+    healthCheckPath: /healthz
+    disk:
+      name: screen-atlas-db
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: ATLAS_DATABASE
+        value: /var/data/accounts.sqlite3
+      - key: ATLAS_CODE_SECRET
+        generateValue: true
+      - key: ATLAS_SMTP_HOST
+        sync: false
+      - key: ATLAS_SMTP_PORT
+        sync: false
+      - key: ATLAS_SMTP_FROM
+        sync: false
+      - key: ATLAS_SMTP_USER
+        sync: false
+      - key: ATLAS_SMTP_PASSWORD
+        sync: false

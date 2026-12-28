@@ -145,6 +145,34 @@ def terms(t):
     return [v for v in re.findall("[a-z]{3,}", t.lower()) if v not in STOP]
 
 
+# The expanded catalog includes Chinese-only synopses. Share motif IDs across
+# both languages so e.g. "时间循环" and "time loop" meet in the same posting list.
+ZH_PATTERNS = {
+    "梦境与潜意识": "潜意识|梦境|梦中梦|梦到|被噩梦惊醒|反复.{0,4}噩梦|同一个噩梦",
+    "记忆与身份": "失忆|记忆|身份之谜|冒名顶替",
+    "虚拟现实与意识": "虚拟现实|虚拟世界|平行宇宙|平行世界",
+    "毒品与犯罪组织": "贩毒|毒枭|毒品|犯罪团伙|黑帮|洗钱|黑手党",
+    "犯罪调查": "侦探|刑警|警察|调查案件|连环杀|谋杀案|凶杀案|法医",
+    "复仇与追逃": "复仇|报仇|追杀|追捕|逃犯|刺客",
+    "龙与奇幻生物": "巨龙|恶龙|飞龙|魔兽|神兽",
+    "魔法与元素能力": "魔法|巫师|超能力|法术",
+    "英雄与成长冒险": "英雄|拯救世界|冒险",
+    "战争与抵抗": "战争|抗战|侵略|入侵|起义|军队|战场",
+    "伙伴与团队": "友谊|伙伴|好友|队友",
+    "时间旅行": "时空穿梭|穿越时空|时间旅行|时间循环|时光机|回到过去",
+    "太空与外星文明": "太空|外星|宇航员|航天员|宇宙飞船|星系",
+    "机器人与人工智能": "机器人|人工智能|仿生人",
+    "末日与生存": "世界末日|幸存者|丧尸|末世|求生",
+    "青春与校园": "校园|高中生|大学生|同学|青春期",
+    "恋爱与亲密关系": "爱情|恋人|相爱|恋爱|夫妻|婚姻|婚礼|离婚",
+    "体育与竞技": "球赛|运动员|篮球|足球|棒球|拳击|锦标赛|冠军",
+    "音乐与舞台": "音乐|歌手|歌唱|乐队|演唱会|舞蹈",
+    "历史与王权": "皇帝|王国|国王|王位|宫廷|王朝|中世纪|公主",
+    "医疗与疾病": "医疗|病人|医院|医生|癌症|绝症",
+    "家庭与亲情": "家庭|父母|母亲|父亲|家人|兄弟|姐妹",
+}
+
+
 def motifs(text, genres):
     # Aspirations such as "dreams of becoming a singer" are poor matches for Inception.
     text = re.sub(
@@ -156,7 +184,7 @@ def motifs(text, genres):
     found = {name for name, pattern in PATTERNS.items() if pattern.search(text)}
     if (
         not re.search(
-            r"\b(subconscious|unconscious|lucid|dreaming|sleep|dream world|nightmares?)\b",
+            r"\b(subconscious|unconscious|lucid|dreaming|sleep|dream world|recurring nightmares?|nightmares? (?:about|of)|trapped in (?:a |the )?dream)\b",
             text,
             re.IGNORECASE,
         )
@@ -166,6 +194,8 @@ def motifs(text, genres):
         )
     ):
         found.discard("梦境与潜意识")
+    if re.search("[一-龥]", text):
+        found.update(key for key, pattern in ZH_PATTERNS.items() if re.search(pattern, text))
     return sorted(found)
 
 
@@ -232,7 +262,10 @@ def build(raw, aliases, translations):
             desc,
             key=lambda t: (-(1 + math.log(desc[t])) * math.log((len(raw) + 1) / (df[t] + 1)), t),
         )[:6]
-        tags = motifs(r["synopsis"], genres)
+        summary = r["synopsis"]
+        if r.get("zh_plot") and r["zh_plot"] != summary:
+            summary += "\n" + r["zh_plot"]
+        tags = motifs(summary, genres)
         vec = desc.copy()
         for t in terms(r["title"]):
             vec[t] += 1.5

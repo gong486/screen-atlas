@@ -20,7 +20,7 @@ class Recommendations(unittest.TestCase):
     def test_catalog(self):
         self.assertEqual(
             Counter(w["category"] for w in self.c.cards.values()),
-            {"真人电影": 9053, "真人剧集": 8026, "动画电影": 3408, "动画剧集": 3561},
+            {"真人电影": 21082, "真人剧集": 11677, "动画电影": 4385, "动画剧集": 4696},
         )
         for w in self.c.cards.values():
             self.assertTrue(w["description"] or w["description_zh"])
@@ -93,7 +93,12 @@ class Recommendations(unittest.TestCase):
 class LocalAPI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = create(0)
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        tmp = TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.app = create(0, database=Path(tmp.name) / "temp.db")
         cls.url = f"http://127.0.0.1:{cls.app.server_port}"
         threading.Thread(target=cls.app.serve_forever, daemon=True).start()
 

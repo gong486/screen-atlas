@@ -41,4 +41,30 @@ python features.py works.json --aliases aliases.json --out custom.json.gz
 
 ## 本地数据
 
-默认服务仅监听回环地址。注册信息、登录会话和片单保存在 `local/accounts.sqlite3`，不提交到 Git。密码使用独立随机盐和 PBKDF2-HMAC-SHA256 处理。访客记录留在当前浏览器的本地存储，换端口会使用另一份访客记录。这个版本供本机使用，不直接作为公网账号服务部署。
+默认服务仅监听回环地址。注册信息、登录会话和片单保存在 `local/accounts.sqlite3`，不提交到 Git。密码使用独立随机盐和 PBKDF2-HMAC-SHA256 处理。访客记录留在当前浏览器的本地存储，换端口会使用另一份访客记录。公网模式需要额外配置。[查看部署指南](deploy.md)
+
+## 作品详情与观看入口
+
+当前索引有 41,840 个作品 ID，与详情文件一一对应。完整收录的梗概和人物信息分成每块 128 部的 gzip 数据，按 ID 从映射表定位，读取详情时只需解压相应区块。列表使用短摘要，详情页使用源数据中可获得的长版本。
+
+| 字段 | 含该字段的作品数 |
+| --- | ---: |
+| 至少一份剧情简介 | 41,840 |
+| 中文简介 | 17,857 |
+| 片长或单集时长 | 39,496 |
+| 演员、导演、主创至少有一项 | 33,075 |
+| 演员名单 | 25,532 |
+| 外部演职员资料页 | 40,715 |
+| 至少一个平台作品页 | 16,330 |
+
+演职资料来自片库快照，可能只包含部分演员或主创。缺少名单时可到对应 TMDB、IMDb、豆瓣页面或 IMDb 检索页继续查看。剧集通常展示创作者和总集数。原文资料、翻译与海报的覆盖范围不同。
+
+平台链接来自历史片目、官网字段与番组播出资料。程序限制主机名和路径格式，并移除无关查询参数。作品页可能已下架、区域受限或要求会员，不能视作实时可用的播放证明。每部作品还提供正规平台搜索或 JustWatch 美国区可用性查询。当前没有定期抓取地区版权变化。
+
+## 使用自己的长简介
+
+`metadata.pack_details(records, folder)` 接收以作品 ID 为键的字典和输出目录。每部可提供 `synopsis`、`synopsis_zh`、`original_title`、`region`、整数分钟数 `runtime`、`episodes`，以及字符串数组 `cast`、`directors`、`creators`、`pages`。替换片库时一并更换 `index.json.gz`、`details.json.gz`、`details-map.json.gz`，避免同一 ID 关联到旧作品。
+
+项目采用 [The Movies Dataset](https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset) 的演职数据和系列信息，辅以 [Netflix](https://www.kaggle.com/datasets/shivamb/netflix-shows)、[Amazon Prime](https://www.kaggle.com/datasets/shivamb/amazon-prime-movies-and-tv-shows)、[Disney+](https://www.kaggle.com/datasets/shivamb/disney-movies-and-tv-shows) 等片目。其余来源见 [README](../README.md)。各来源的许可和署名要求需分别核实。
+
+部分旧海报地址会拒绝外部请求。日推与关联推荐会优先考虑海报来源可用的作品，检索时仍保留这些片目，图片加载失败时显示片名。

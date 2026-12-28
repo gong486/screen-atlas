@@ -10,3 +10,6 @@ media/
 local/
 
 !web/posters/*.jpg
+
+*.sqlite3*
+.env.*
