@@ -20,6 +20,14 @@ class Discovery(unittest.TestCase):
         self.assertTrue(all(w["poster"] for w in first))
         self.assertEqual(len({w["series"] or w["work_id"] for w in first + second}), 48)
 
+    def test_bilingual_results_and_local_covers(self):
+        self.assertEqual(browse(self.c, {"q": "。。。"}, {})["total"], 0)
+        hits = browse(self.c, {"q": "好东西"}, {})["items"]
+        self.assertEqual(sum(w["zh"] == "好东西" for w in hits), 1)
+        self.assertEqual(hits[0]["title"], "Her Story")
+        local = browse(self.c, {"localArt": True, "sort": "year"}, {})["items"]
+        self.assertTrue(local and all(w["poster"] for w in local))
+
     def test_franchise_and_filters(self):
         series = browse(self.c, {"q": "哈利波特"}, {})["items"][0]
         self.assertEqual(series["size"], 8)

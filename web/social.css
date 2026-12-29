@@ -322,3 +322,14 @@
   height: 100%;
   object-fit: cover
 }
+
+.listArt .missing::before {
+  content: attr(data-initial);
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: white;
+  background: #393455;
+  font: 600 20px Georgia, serif;
+}
+.listArt .is-still::after { display: none }

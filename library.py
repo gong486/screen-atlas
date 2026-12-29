@@ -55,11 +55,13 @@ def predicate(q, marks):
     group = q.get("group", "")
     hide = q.get("hide", bool(q.get("seed")))
     shelf = q.get("shelf")
+    offline_art = q.get("localArt") is True
 
     def check(w):
         flags = marks.get(w["work_id"], ())
         return (
             (not category or w["category"] == category)
+            and (not offline_art or w["poster"])
             and (not genre or genre in w["genres"])
             and deny.isdisjoint(w["genres"])
             and (not group or group == w["series"])
@@ -104,7 +106,10 @@ def browse(c, q, marks):
             for item in lane["items"]:
                 item["work"] = attach(item["work"])
         return {"lanes": result, "seeds": [c.cards[k] for k in (q["seed"], q.get("second")) if k]}
-    term = clean(q.get("q", ""))
+    query = q.get("q", "").strip()
+    term = clean(query)
+    if query and not term:
+        return {"total": 0, "matches": 0, "items": []}
     sort = q.get("sort", "")
     group = q.get("group")
     rows = []
@@ -138,6 +143,11 @@ def browse(c, q, marks):
     items = []
     for *_, key in rows:
         w = c.cards[key]
+        # Two providers can refer to one film. Keep both IDs valid on saved shelves.
+        if not q.get("shelf") and w.get("same_film"):
+            if w["same_film"] in counted:
+                continue
+            counted.add(w["same_film"])
         if w["series"] and not group and not q.get("shelf"):
             if w["series"] in counted:
                 continue

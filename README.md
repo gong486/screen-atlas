@@ -32,6 +32,12 @@ The local version supports guest libraries and separate user accounts. See [acco
 | --- | --- |
 | ![Title page](docs/title.png) | ![Series view](docs/series.png) |
 
+## Languages and posters
+
+Search for **哪吒之魔童闹海** in English mode and the result reads **Ne Zha 2**. Switching languages keeps the search, filters and watchlist intact. Machine-translated titles, AI suggestions, alternate titles, romanizations and provisional names have separate labels. A translated plot excerpt can be opened alongside the full original synopsis.
+
+Posters load from local files first. When a provider fails, the browser tries other available images for the same work. A still is labeled as such. If all sources fail, a title card keeps the film identifiable. On unreliable connections, choose **Filters → Local posters only** to browse titles with bundled or installed artwork.
+
 ## How recommendations work
 
 An early version matched overlapping tags. *Breaking Bad* could match almost anything labeled “family” and “illness.” The word *dream* was another trap. Entering someone else's dream and dreaming of becoming a singer make for very different stories.
@@ -107,5 +113,7 @@ python benchmark.py --out comparison.json
 ## Catalog sources
 
 The original [Netflix snapshot](https://www.kaggle.com/datasets/victorsoeiro/netflix-tv-shows-and-movies) was expanded with TMDB [films](https://www.kaggle.com/datasets/asaniczka/tmdb-movies-dataset-2023-930k-movies) and [series](https://www.kaggle.com/datasets/asaniczka/full-tmdb-tv-shows-dataset-2023-150k-shows), [Cinemeta](https://v3-cinemeta.strem.io/manifest.json), [collection metadata](https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset), [Douban aliases](https://www.kaggle.com/datasets/william18652/douban-movies), [Bangumi](https://github.com/bangumi-data/bangumi-data), and [TVmaze](https://www.tvmaze.com/api). Snapshot ratings prefer IMDb, then TMDB or Douban. Title pages identify the source.
+
+The language and artwork supplement uses [Wikidata identifiers and labels](https://www.wikidata.org/wiki/Property:P4529), the catalog sources above and offline [Argos Translate](https://github.com/argosopentech/argos-translate) output. The app does not send searches or viewing histories to a translation service. Matching by title and year is imperfect. The catalog still has gaps, especially for regional releases.
 
 The repository includes a compressed index and 300 poster thumbnails. Other posters load online as needed. Images and plot material belong to their respective rights holders. User accounts, raw surveys, and full source datasets are excluded. The original study catalog was only partially preserved. See [catalog coverage and local media](docs/data.md) for details.

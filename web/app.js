@@ -51,7 +51,14 @@ function lab() {
 
 const dialog = $('#sheet'),
   records = new Map()
-let ui, eng = localStorage.getItem('atlas-lang') === 'en',
+function readStorage(key) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+function storePreference(key, value) {
+  try { localStorage.setItem(key, value) }
+  catch { toast(t('浏览器阻止保存，本次更改仅在当前页面有效。', 'Storage blocked. Changes are temporary.')) }
+}
+let ui, eng = readStorage('atlas-lang') === 'en',
   user = '',
   marks = {},
   page = 'home',
@@ -75,6 +82,7 @@ const defaults = () => ({
   to: '',
   sort: '',
   q: '',
+  localArt: false,
   hideSearch: false,
   hide: true
 })
@@ -91,8 +99,15 @@ const genres = g => eng ? ({
 } [g] || g[0].toUpperCase() + g.slice(1)) : ui.genres[g] || g
 
 function guest() {
-  const raw = localStorage.getItem('atlas-guest')
-  if (raw) return JSON.parse(raw)
+  try {
+    const raw = JSON.parse(readStorage('atlas-guest'))
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      return Object.fromEntries(Object.entries(raw)
+        .filter(([id, flags]) => /^jw_[a-z]+\d+$/.test(id) && Array.isArray(flags))
+        .map(([id, flags]) => [id, flags.filter(k => Object.hasOwn(labels(), k))])
+        .filter(([, flags]) => flags.length))
+    }
+  } catch { /* Fall back to the earlier watchlist format. */ }
   return Object.fromEntries([...safeRead('saved').map(k => [k, ['want']]), ...safeRead('watched').map(k => [k,
     ['seen']
   ])])
@@ -106,8 +121,35 @@ async function post(path, body = {}) {
     body: JSON.stringify(body)
   })
   const result = await res.json()
-  if (!res.ok) throw Error(result.error || t('操作未完成', 'Request failed'))
+  if (!res.ok) throw Error(localMessage(result.error))
   return result
+}
+
+function localMessage(msg) {
+  if (!eng) return msg || '操作未完成，请重试。'
+  const messages = {
+    '登录信息有误，请检查后重试。': 'Check your username and password and try again.',
+    '验证码无效或已过期，请重新获取。': 'Invalid or expired code. Request another one.',
+    '请输入有效的邮箱地址。': 'Enter a valid email address.',
+    '请求过于频繁，请稍后重试。': 'Too many requests. Please try again later.',
+    '用户名需 2–24 个字符，密码需 8–128 个字符。': 'Use 2–24 characters for your username and 8–128 for your password.',
+    '用户名或邮箱不可用，请更换或登录。': 'Username or email unavailable. Sign in or try another.',
+    '邮件发送失败，请稍后重试。': 'Could not send email. Please try later.',
+    '该邮箱不可用。': 'Email unavailable.',
+    '请先登录。': 'Sign in first.',
+    '请重新登录。': 'Please sign in again.',
+    '请刷新页面后重新登录。': 'Reload the page and sign in again.',
+    '没有找到这份片单。': 'List not found.',
+    '作品不存在。': 'Title not found.',
+    '单份片单最多可收藏 200 部作品。': 'Each list holds up to 200 titles.',
+    '每个账号最多可创建 50 份片单。': 'You can create up to 50 lists.',
+    '已有同名片单。': 'A list with this name already exists.',
+    '仅管理员可访问。': 'Administrator access required.',
+    '评论已不存在。': 'Review no longer available.',
+    '不能删除这条评论。': 'You cannot delete this review.',
+    '请填写文本。': 'Enter some text.'
+  }
+  return messages[msg] || 'Request failed. Check your input and try again.'
 }
 
 function showError(e) {
@@ -255,6 +297,8 @@ function layout(scrollPosition) {
   if (!administrator && page === 'admin') resetPage('home')
   document.documentElement.lang = eng ? 'en' : 'zh-CN'
   document.title = 'Screen Atlas · ' + t('影视探索', 'Discover')
+  $('#tabs').setAttribute('aria-label', t('主导航', 'Main navigation'))
+  $('#query').setAttribute('aria-label', t('搜索片名、别名或系列', 'Search titles or collections'))
   $('#lang').textContent = t('EN', '中文')
   $('#account').textContent = user || t('登录 / 注册', 'Sign in')
   $('#tabs').innerHTML = Object.entries({
@@ -325,7 +369,7 @@ function tuning() {
     mild: t('仅微恐', 'Mild only'),
     full: t('仅典型恐怖片', 'Full horror only')
   }
-  const active = filters.deny.length + Number(!!filters.from) + Number(!!filters.to)
+  const active = filters.deny.length + Number(!!filters.from) + Number(!!filters.to) + Number(!!filters.localArt)
   $('#tuning').innerHTML =
     `<div class="bar">
  ${select('genre',t('题材','Genre'),{'':t('全部题材','All genres'),...gs})}
@@ -335,26 +379,119 @@ function tuning() {
  <button class="more" data-expand aria-expanded="${expanded}">${t('更多筛选','Filters')}${active?' ('+active+')':''} ${expanded?'−':'＋'}</button>
  <button class="clear" data-reset>${t('重置','Reset')}</button></div>
  ${expanded?`<div class="drawer"><div class="bar"><b>${t('上映年份','Years')}</b>${['from','to'].map(k=>`<input type="number" min="1900" max="2099" data-filter="${k}" placeholder="${k==='from'?1900:new Date().getFullYear()}" aria-label="${k}" value="${esc(filters[k])}">`).join(' – ')}
+ <label><input type="checkbox" data-filter="localArt" ${filters.localArt?'checked':''}> ${t('仅显示有本地海报的作品','Local posters only')}</label>
  ${page!=='list'?`<label><input type="checkbox" data-filter="${filters.q?'hideSearch':'hide'}" ${(filters.q?filters.hideSearch:filters.hide)?'checked':''}> ${t('隐藏看过和不喜欢的作品','Hide watched and disliked')}</label>`:''}</div>
  <b>${t('排除题材 · 可多选','Exclude genres')}</b><div class="pills deny">${Object.entries(gs).map(([k,v])=>btn('deny',k,v,filters.deny.includes(k))).join('')}</div>
  <small>${t('恐怖程度根据题材和剧情关键词估计，可能漏标。“完全避开”只保留未识别到恐怖元素的作品。','Intensity is estimated from genres and descriptions. Some scenes may be missed.')}</small></div>`:''}`
 }
-const plot = w => (!eng && w.description_zh) || w.description || w.description_zh
+function titleNote(w) {
+  const source = eng ? w.en_source : w.zh_source
+  return ({mt:t('机翻','Machine translation'),ai:t('AI 译名','AI translation'),
+    provisional:t('暂译','Provisional'),roman:t('音译','Romanized'),
+    original:t('原名','Original title'),alias:t('别名','Alternate title')})[source] || ''
+}
+
+function badge(w) {
+  const note = titleNote(w)
+  return note ? `<span class="translation">${note}</span>` : ''
+}
+function plotText(w, details) {
+  const chinese = details?.synopsis_zh || w.description_zh || ''
+  const original = details?.synopsis || w.description || ''
+  if (eng) return w.preview_en || original || chinese
+  if (w.preview_zh) return w.preview_zh
+  return /[一-鿿]/.test(chinese) ? chinese : original || chinese
+}
+function plot(w, details) {
+  const text = plotText(w, details)
+  if (w.plot_mt === (eng ? 'en' : 'zh')) {
+    return t('机翻节选 · ', 'Machine-translated excerpt · ') + text
+  }
+  if ((eng && /^[一-鿿]/.test(text)) || (!eng && !/[一-鿿]/.test(text))) {
+    return t('原文 · ', 'Original · ') + text
+  }
+  return text
+}
+
+const preferredArt = new Map()
+function artwork(w) {
+  const local = w.poster ? '/poster/' + w.work_id : ''
+  const small = w.cover?.includes('image.tmdb.org/t/p/w342/') ? w.cover.replace('/w342/', '/w185/') : ''
+  return [...new Set([preferredArt.get(w.work_id), local, w.cover, w.alternate, small, w.still]
+    .filter(u => u && (/^https:\/\/(image\.tmdb\.org|images\.metahub\.space|img\d+\.doubanio\.com|static\.tvmaze\.com)\//.test(u) || u === local)))]
+}
+
+function fallback(w) {
+  const theme = Number(w.work_id.match(/\d+$/)[0]) % 6
+  return `<span aria-hidden="true" class="fallback art-${theme}"><strong>${esc(title(w))}</strong>
+    <small>${esc(w.year)} · ${esc(category(w.category))}</small></span>`
+}
 
 function image(w, priority = false) {
-  return `<img loading="${priority?'eager':'lazy'}" referrerpolicy="no-referrer" src="${esc(w.poster?'/poster/'+w.work_id:w.cover)}" alt="${esc(title(w))}">`
+  const sources = artwork(w)
+  if (!sources.length) return `<span class="no-art">${t('暂无海报','No poster')}</span>`
+  return `<img loading="${priority?'eager':'lazy'}" decoding="async" referrerpolicy="no-referrer"
+    data-art="${esc(w.work_id)}" data-sources="${esc(JSON.stringify(sources))}"
+    data-still="${esc(w.still || '')}" src="${esc(sources[0])}" alt="${esc(title(w))}">`
+}
+// Start a deadline only for covers near the viewport, never for offscreen lazy images.
+const deadlines = new WeakMap()
+function armDeadline(img) {
+  clearTimeout(deadlines.get(img))
+  deadlines.set(img, setTimeout(() => {
+    if (!img.complete && img.isConnected) retryImage(img)
+  }, 6500))
+}
+const visibleArt = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    if (isIntersecting && !target.complete) armDeadline(target)
+    else clearTimeout(deadlines.get(target))
+  }
+}, { rootMargin: '240px' })
+new MutationObserver(changes => {
+  for (const change of changes) {
+    for (const node of change.removedNodes) {
+      node.querySelectorAll?.('img[data-art]').forEach(stopWatching)
+    }
+    for (const node of change.addedNodes) {
+      node.querySelectorAll?.('img[data-art]').forEach(img => {
+        if (img.isConnected && !img.complete) visibleArt.observe(img)
+      })
+    }
+  }
+}).observe(document.body, { childList: true, subtree: true })
+function stopWatching(img) {
+  clearTimeout(deadlines.get(img))
+  visibleArt.unobserve(img)
+}
+function retryImage(img) {
+  if (!img.isConnected || img.hidden) return
+  const sources = JSON.parse(img.dataset.sources)
+  const n = sources.indexOf(img.getAttribute('src')) + 1
+  if (n && n < sources.length) {
+    img.src = sources[n]
+    armDeadline(img)
+  } else {
+    stopWatching(img)
+    img.hidden = true
+    img.parentElement.classList.add('missing')
+    preferredArt.delete(img.dataset.art)
+  }
 }
 document.addEventListener('error', e => {
-  const img = e.target;
-  if (img.tagName !== 'IMG' || !img.closest('[data-id]')) return
-  const w = records.get(img.closest('[data-id]')?.dataset.id)
-  if (w?.cover?.includes('image.tmdb.org') && !img.dataset.retry) {
-    img.dataset.retry = '1';
-    img.src = w.cover.replace('/w342/', '/w500/');
-    return
-  }
-  img.hidden = true;
-  img.parentElement.classList.add('missing')
+  if (e.target.matches?.('img[data-art]')) retryImage(e.target)
+}, true)
+document.addEventListener('load', e => {
+  const img = e.target
+  if (!img.matches?.('img[data-art]')) return
+  if (!img.isConnected) return
+  if (img.naturalWidth < 40 || img.naturalHeight < 50) return retryImage(img)
+  stopWatching(img)
+  img.classList.add('ready')
+  img.parentElement.querySelector('.fallback')?.setAttribute('hidden', '')
+  const url = img.getAttribute('src')
+  img.parentElement.classList.toggle('is-still', url === img.dataset.still)
+  if (url !== img.dataset.still) preferredArt.set(img.dataset.art, url)
 }, true)
 
 function card(w) {
@@ -363,12 +500,13 @@ function card(w) {
   const flags = marks[id] || []
   const grouped = w.size > 1
   return `<article class="card" data-id="${id}">
- <div class="poster"><a class="open" href="/title/${id}" data-open="${id}"><span class="fallback">${esc(title(w))}</span>${image(w)}
+ <div class="poster"><a class="open" href="/title/${id}" data-open="${id}">${fallback(w)}${image(w)}
  <span class="summary"><strong>${esc(title(w))}</strong><span>${esc(plot(w))}</span><em>${t('查看详情','Details')} →</em></span></a>
  ${w.rating?`<span class="score">★ ${w.rating.toFixed(1)}</span>`:''}
  <button class="save" data-mark="want" aria-label="${t('想看','Watchlist')}" aria-pressed="${flags.includes('want')}">${flags.includes('want')?'✓':'＋'}</button>
  ${grouped?`<button class="group" data-group="${id}">▤ ${t('系列','Series')} · ${w.size}</button>`:''}</div>
  <button class="name" data-open="${id}" title="${esc(title(w))}">${esc(title(w))}</button>
+ ${badge(w)}
  <small>${w.year} · ${category(w.category)}${w.genres.filter(g=>g!=='animation').slice(0,1).map(g=>' · '+genres(g)).join('')}</small>
  ${w.why?`<p class="why">${esc(w.why)}</p>`:'' }
  ${flags.length?`<div class="flags">${flags.map(k=>labels()[k]).join(' · ')}</div>`:''}</article>`
@@ -418,13 +556,13 @@ function showPick() {
  <div class="spot-bg" aria-hidden="true">${image(w,true)}</div>
  <div class="caption">
  <div class="pickmeta">${[w.rating?'★ '+w.rating.toFixed(1):'',w.year,category(w.category),...w.genres.filter(g=>g!=='animation').slice(0,3).map(genres)].filter(Boolean).map(esc).join('　')}</div>
- <button data-open="${id}" class="picktitle">${esc(title(w))}</button>
+ <button data-open="${id}" class="picktitle">${esc(title(w))}</button>${badge(w)}
  <p class="pickwhy">${esc(w.why)}</p>
  <p class="pickplot">${esc(plot(w))}</p>
  <div class="actions">
  <button data-open="${id}" class="lime">${t('查看详情','View details')}　→</button>
  <button data-mark="want" aria-pressed="${!!saved}">${saved?'✓':'＋'} ${labels().want}</button></div></div>
- <a class="cover" href="/title/${id}" data-open="${id}"><span class="fallback">${esc(title(w))}</span>${image(w,true)}<span class="summary">${esc(plot(w))}</span></a>
+ <a class="cover" href="/title/${id}" data-open="${id}">${fallback(w)}${image(w,true)}<span class="summary">${esc(plot(w))}</span></a>
  ${picks.length>1?`<div class="pickstep"><button data-pick="-1" aria-label="${t('上一部','Previous')}">‹</button><span>${dailyIndex+1} / ${picks.length}</span><button data-pick="1" aria-label="${t('下一部','Next')}">›</button></div>`:''}
  </div>${others.length?rail(others):''}`
 }
@@ -447,6 +585,12 @@ async function refresh(scrollPosition) {
   $('#error').textContent = ''
   $('#lanes').setAttribute('aria-busy', 'true')
   try {
+    if (filters.from && filters.to && +filters.from > +filters.to) {
+      $('#lanes').innerHTML = `<div class="empty">${t('开始年份不能晚于结束年份。','Start year must not exceed end year.')} <button data-reset>${t('重置筛选','Reset filters')}</button></div>`
+      $('#notice').replaceChildren()
+      $('#pager').replaceChildren()
+      return
+    }
     const p = params(),
       data = await post(page === 'home' ? 'home' : 'browse', p)
     if (serial !== req) return
@@ -468,7 +612,7 @@ async function refresh(scrollPosition) {
         filters.q ? t('搜索结果', 'Search results') : page === 'list' ? labels()[shelf] : filters.sort ? t('片库',
           'Catalog') : t('浏览片库', 'Explore')
       $('#notice').innerHTML =
-        `<b>${msg}</b><span>${data.matches.toLocaleString()} ${t('部作品','titles')}${data.matches>data.total?t(' · 同系列已折叠',' · Series grouped'):''}</span>`
+        `<b>${msg}</b><span>${data.matches.toLocaleString()} ${t('部作品',data.matches===1?'title':'titles')}${data.matches>data.total?t(' · 系列或重复条目已折叠',' · Collections and duplicates grouped'):''}</span>`
       $('#lanes').innerHTML = data.items.length ? grid(data.items) : empty
       if (data.total > 24) $('#pager').innerHTML =
         `<button data-step="-24" ${offset?'':'disabled'}>← ${t('上一页','Previous')}</button> ${1+offset/24} / ${Math.ceil(data.total/24)} <button data-step="24" ${offset+24<data.total?'':'disabled'}>${t('下一页','Next')} →</button>`
@@ -479,10 +623,14 @@ async function refresh(scrollPosition) {
     if (req === serial) {
       $('#lanes').setAttribute('aria-busy', 'false');
       restoreScroll(scrollPosition)
+      remember()
     }
   }
 }
 
+dialog.addEventListener('close', () => {
+  if (!dialog.open) $('#panel').replaceChildren()
+})
 function sheet(content) {
   $('#panel').innerHTML =
     `<button class="close" data-close aria-label="${t('关闭','Close')}">×</button>${content}<div id="message" role="alert"></div>`
@@ -491,6 +639,12 @@ function sheet(content) {
 }
 
 
+
+function provider(name) {
+  return eng ? ({'腾讯视频':'Tencent Video','爱奇艺':'iQIYI','优酷':'Youku','芒果 TV':'Mango TV',
+    '哔哩哔哩':'Bilibili','JustWatch · 美国':'JustWatch · US','1905 电影网':'1905',
+    '咪咕视频':'Migu','欢喜首映':'Huanxi','西瓜视频':'Xigua Video'})[name] || name : name
+}
 
 function watchSources(watch) {
   const groups = {
@@ -501,7 +655,7 @@ function watchSources(watch) {
   return Object.entries(groups).map(([kind, label]) => {
     const links = watch.filter(l => l.kind === kind && /^https:\/\//.test(l.url))
     return links.length ?
-      `<div class="providers"><small>${label}</small>${links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`).join('')}</div>` :
+      `<div class="providers"><small>${label}</small>${links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(provider(l.label))} ↗</a>`).join('')}</div>` :
       ''
   }).join('')
 }
@@ -512,13 +666,36 @@ function movieActions(w) {
  <button data-library="${id}">＋ ${t('加入片单','Add to list')}</button></div>`
 }
 
+// Catalog entries mix ISO codes, English names and Chinese region lists.
+const regions = new Map()
+function regionName(raw) {
+  if (!raw || !Intl.DisplayNames) return raw
+  if (!regions.size) {
+    const zh = new Intl.DisplayNames('zh-CN', {type:'region',fallback:'none'})
+    const en = new Intl.DisplayNames('en', {type:'region',fallback:'none'})
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    for (const a of letters) for (const b of letters) {
+      const code = a + b, pair = [zh.of(code), en.of(code)]
+      if (pair[0] && pair[1]) for (const key of [code, ...pair]) regions.set(key, pair)
+    }
+    for (const [key, code] of Object.entries({'中国香港':'HK','中国台湾':'TW','中国澳门':'MO',
+      '捷克':'CZ','United States of America':'US','Russian Federation':'RU','Turkey':'TR',
+      'Hong Kong SAR China':'HK','South Korea':'KR'})) regions.set(key, regions.get(code))
+    for (const pair of [['中国大陆','Mainland China'],['西德','West Germany'],['苏联','Soviet Union']]) {
+      for (const key of pair) regions.set(key, pair)
+    }
+  }
+  return raw.split(/[,/]/).map(s => s.trim()).map(k => regions.get(k)?.[eng ? 1 : 0] || k).join(' / ')
+}
+
 function movieMarkup(d) {
   const w = d.work,
     id = w.work_id
   const score = w.imdb_score ? 'IMDb' : w.tmdb_score ? 'TMDB' : t('豆瓣', 'Douban')
-  const other = [...new Set([eng ? w.zh : w.title, d.original_title])].filter(v => v && v !== title(w))
+  const other = [...new Set([d.original_title, w.original_title, w.catalog_title, eng ? w.zh : w.title])]
+    .filter(v => v && v !== title(w))
   const tv = w.category.endsWith('剧集')
-  const info = [w.year, category(w.category), d.region || w.region, ...w.genres.map(genres),
+  const info = [w.year, category(w.category), regionName(d.region || w.region), ...w.genres.map(genres),
     d.runtime ? (tv ? t('每集 ', 'Per episode ') : '') + d.runtime + t(' 分钟', ' min') : '',
     d.episodes ? d.episodes + t(' 集', ' episodes') : ''
   ].filter(Boolean)
@@ -527,7 +704,9 @@ function movieMarkup(d) {
     [t('主创', 'Creator'), d.creators],
     [t('演员', 'Cast'), d.cast]
   ]
-  const synopsis = (!eng && d.synopsis_zh) || d.synopsis || d.synopsis_zh || plot(w)
+  const synopsis = plot(w, d)
+  const original = d.synopsis || d.synopsis_zh
+  const showOriginal = original && plotText(w, d) !== original
   const links = watchSources(d.watch || [])
   const pins = [...w.tags, ...w.genres]
   return `<div class="movie-nav">
@@ -536,11 +715,11 @@ function movieMarkup(d) {
  <button class="link" data-jump="discussion">${t('评论','Reviews')} ↓</button>
  <button class="link" data-share>${t('分享','Share')} ↗</button></div>
  <article class="movie-intro" data-id="${id}">
- <div class="movie-art"><div class="still"><span class="fallback">${esc(title(w))}</span>${image(w,true)}</div></div>
+ <div class="movie-art"><div class="still">${fallback(w)}${image(w,true)}</div></div>
  <div class="movie-header">
  ${w.rating?`<div class="rating">★ ${w.rating.toFixed(1)} <small>${score}</small></div>`:''}
- <h1>${esc(title(w))}</h1>
- ${other.length?`<div class="alias">${other.map(esc).join(' · ')}</div>`:''}
+ <h1>${esc(title(w))}</h1>${badge(w)}
+ ${other.length?`<details class="alias"><summary>${t('原名与别名','Original & alternate titles')}</summary>${other.map(esc).join(' · ')}</details>`:''}
  <p class="facts">${info.map(esc).join(' · ')}</p></div>
  <div class="featured-actions">
  <div id="myMarks">${movieActions(w)}</div>
@@ -552,7 +731,7 @@ function movieMarkup(d) {
  </div></div>
  <div class="movie-copy"><h2>${t('剧情简介','Synopsis')}</h2>
  <p class="synopsis">${esc(synopsis)}</p>
- ${!eng && d.synopsis && d.synopsis_zh && d.synopsis!==d.synopsis_zh?`<details><summary>查看原文</summary><p>${esc(d.synopsis)}</p></details>`:''}
+ ${showOriginal?`<details><summary>${t('查看完整原文','Full original synopsis')}</summary><p>${esc(original)}</p></details>`:''}
  <dl>${cast.filter(([,people])=>people?.length).map(([name,people])=>`<dt>${name}</dt><dd>${people.map(esc).join(' / ')}</dd>`).join('')}</dl>
  <a class="credits" rel="noopener noreferrer" target="_blank" href="${esc(d.credits_url||'https://www.imdb.com/find/?s=tt&q='+encodeURIComponent(w.title))}">${d.credits_url?t('查看演职员表','Cast and crew'):t('在 IMDb 查找演职员资料','Look up credits on IMDb')} ↗</a></div>
  ${links?`<div class="watch"><h2>${t('观看途径','Where to watch')}</h2>${links}<small>${t('搜片链接会打开平台搜索页，能否播放以当地平台为准。','Search links open provider results. Availability depends on your region.')}</small></div>`:''}
@@ -639,6 +818,7 @@ async function collection(id) {
     category: page === 'detail' ? '' : filters.category,
     genre: page === 'detail' ? '' : filters.genre,
     shelf: '',
+    hide: false,
     seed: '',
     group: w.series,
     sort: '',
@@ -647,7 +827,7 @@ async function collection(id) {
   })
   if (serial !== req) return
   sheet(
-    `<small>${t('系列作品 · 按上映年份排列','Collection · Release order')}</small><h2>${esc(w.series)} · ${data.total}</h2>${grid(data.items)}`
+    `<small>${t('系列作品 · 按上映年份排列','Collection · Release order')}</small><h2>${esc((eng?w.series_en:w.series_zh)||w.series)} · ${data.total}</h2>${grid(data.items)}`
   )
 }
 
@@ -683,18 +863,31 @@ function session(result) {
   socialStart(result)
   if (!started) {
     started = true;
-    restore(null);
+    const state = history.state
+    if (state?.seed) {
+      get('works', {ids:[state.seed, state.second].filter(Boolean).join(',')}).then(rows => {
+        for (const w of rows) records.set(w.work_id, w)
+        if (page === 'catalog' && seed === state.seed) layout(scrollY)
+      }).catch(showError)
+    }
+    restore(state)
     remember()
   } else {
     if (page === 'admin' && !administrator) resetPage('home')
     layout()
   }
 }
-let saving = false
-async function mark(id, k) {
-  if (saving) return
-  saving = true
-  try {
+let pendingMarks = Promise.resolve()
+function mark(id, k) {
+  const owner = user
+  const action = pendingMarks.then(() => {
+    if (owner === user) return saveMark(id, k)
+  })
+  pendingMarks = action.catch(() => {})
+  return action
+}
+async function saveMark(id, k) {
+    const owner = user
     const f = new Set(marks[id] || [])
     if (f.has(k)) f.delete(k)
     else {
@@ -706,15 +899,18 @@ async function mark(id, k) {
       if (k === 'want') f.delete('seen')
       f.add(k)
     }
-    if (user) marks = (await post('mark', {
+    if (user) {
+      const updated = await post('mark', {
       name: user,
       key: id,
       flags: [...f]
-    })).marks
-    else {
+      })
+      if (owner !== user) return
+      marks = updated.marks
+    } else {
       if (f.size) marks[id] = [...f];
       else delete marks[id]
-      localStorage.setItem('atlas-guest', JSON.stringify(marks))
+      storePreference('atlas-guest', JSON.stringify(marks))
     }
 
     document.querySelectorAll('.card').forEach(el => {
@@ -726,9 +922,6 @@ async function mark(id, k) {
       if (movieId === id && $('#myMarks')) $('#myMarks').innerHTML = movieActions(records.get(id))
       related()
     } else if (page !== 'admin') refresh()
-  } finally {
-    saving = false
-  }
 }
 
 function update() {
@@ -758,7 +951,7 @@ document.addEventListener('click', async e => {
     if (b.id === 'account') return await socialAccount()
     if (b.id === 'lang') {
       eng = !eng
-      localStorage.setItem('atlas-lang', eng ? 'en' : 'zh')
+      storePreference('atlas-lang', eng ? 'en' : 'zh')
       layout(scrollY)
       return
     }
@@ -842,6 +1035,7 @@ document.addEventListener('click', async e => {
       return
     }
     if (d.deny) {
+      if (filters.genre === d.deny) filters.genre = ''
       let set = new Set(filters.deny);
       if (set.has(d.deny)) set.delete(d.deny);
       else set.add(d.deny);
@@ -869,6 +1063,10 @@ document.addEventListener('change', e => {
   if (k === 'x') x = Number(el.value)
   else if (k === 'mode') mode = el.value
   else filters[k] = el.type === 'checkbox' ? el.checked : el.value
+  if (k === 'genre' && filters.deny.includes(el.value)) {
+    filters.deny = filters.deny.filter(v => v !== el.value)
+    tuning()
+  }
   offset = 0;
   omit = [];
   refresh()
@@ -880,13 +1078,13 @@ document.addEventListener('input', e => {
     nearbyTimer = setTimeout(related, 130)
     return
   }
-  if (e.target.id !== 'query') return
+  if (e.target.id !== 'query' || e.isComposing) return
   if (page !== 'catalog') {
     const text = e.target.value
     remember()
     if (page !== 'home') resetPage('catalog')
     page = 'catalog'
-    filters.q = text
+    filters.q = text.trim()
     pushRoute()
     return
   }
@@ -907,4 +1105,13 @@ async function init() {
   ui = info;
   session(me)
 }
-init().catch(showError)
+document.addEventListener('compositionend', e => {
+  if (e.target.id === 'query') e.target.dispatchEvent(new Event('input', { bubbles: true }))
+})
+init().catch(e => {
+  showError(e)
+  const retry = document.createElement('button')
+  retry.textContent = t('重新加载','Retry')
+  retry.onclick = () => location.reload()
+  $('#error').append(' ', retry)
+})

@@ -104,7 +104,7 @@ def daily(c, q, marks, profile, scores, snap, day=None):
             groups = set()
             for pair in order:
                 w = c.cards[pair[1]]
-                group = w["series"] or pair[1]
+                group = w["series"] or w.get("same_film") or pair[1]
                 if group in groups:
                     continue
                 groups.add(group)
@@ -115,7 +115,7 @@ def daily(c, q, marks, profile, scores, snap, day=None):
             order = first + overflow
         for _, k in order:
             w = c.cards[k]
-            group = w["series"] or k
+            group = w["series"] or w.get("same_film") or k
             if group in seen:
                 continue
             seen.add(group)
@@ -186,6 +186,8 @@ def related(c, q, marks, profile, snap):
     links = snap["links"].get(key, {})
     for k, similarity in c.candidates(key, "discovery").items():
         w = c.cards[k]
+        if source.get("same_film") and w.get("same_film") == source["same_film"]:
+            continue
         gb, tb, _ = c.features[k]
         if anchor and anchor not in gb and anchor not in tb:
             continue
@@ -250,7 +252,9 @@ def related(c, q, marks, profile, snap):
         pool = [
             p
             for p in pool
-            if p[1] != k and not (w["series"] and c.cards[p[1]]["series"] == w["series"])
+            if p[1] != k
+            and not (w.get("same_film") and c.cards[p[1]].get("same_film") == w["same_film"])
+            and not (w["series"] and c.cards[p[1]]["series"] == w["series"])
         ]
         for _, other in pool:
             penalty[other] = max(penalty[other], c.redundancy(k, other))

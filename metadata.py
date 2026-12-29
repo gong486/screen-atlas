@@ -57,7 +57,11 @@ def destinations(card, urls=()):
         item = official(url)
         if item:
             pages.setdefault(item["label"], item)
-    title = quote((card.get("zh") or card["title"]).removesuffix("（暂译）"), safe="")
+    # A provisional translation may be unknown to provider search engines.
+    name = card.get("zh") or card["title"]
+    if card.get("zh_source") in {"mt", "ai", "roman"}:
+        name = card.get("catalog_title", card["title"])
+    title = quote(name.removesuffix("（暂译）"), safe="")
     original = quote(card["title"], safe="")
     searches = [
         ("腾讯视频", "https://v.qq.com/x/search/?q=" + title),

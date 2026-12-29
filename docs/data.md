@@ -68,3 +68,13 @@ python features.py works.json --aliases aliases.json --out custom.json.gz
 项目采用 [The Movies Dataset](https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset) 的演职数据和系列信息，辅以 [Netflix](https://www.kaggle.com/datasets/shivamb/netflix-shows)、[Amazon Prime](https://www.kaggle.com/datasets/shivamb/amazon-prime-movies-and-tv-shows)、[Disney+](https://www.kaggle.com/datasets/shivamb/disney-movies-and-tv-shows) 等片目。其余来源见 [README](../README.md)。各来源的许可和署名要求需分别核实。
 
 部分旧海报地址会拒绝外部请求。日推与关联推荐会优先考虑海报来源可用的作品，检索时仍保留这些片目，图片加载失败时显示片名。
+
+## 双语资料与海报核对
+
+`data/editions.json.gz` 按作品编号补充片名、系列名、简介节选和备用图片。文件的 `index_sha256` 绑定原始压缩索引。更新索引后，旧补充文件不会生效。新版本应整套更新，保留稳定的作品编号，避免片单失效。补充文件中不含用户数据。
+
+- 本次核对优先按豆瓣、IMDb、TMDB 等作品编号关联资料，参考 [Wikidata](https://www.wikidata.org/wiki/Property:P4529) 的公开关联和片名。缺少编号时，部分图片按同年、规范化片名或别名一致且候选唯一的方式匹配，仍可能有误。
+- `zh_source` 和 `en_source` 分别标记机器翻译（mt）、AI 建议（ai）、原片库暂译（provisional）、音译（roman）和别名（alias）。未标记的名字来自片库、资料补充或人工整理，地区译名会有差异。英文模式可能保留拉丁字母原名。演职员姓名、用户短评和自定义片单保留原文。
+- `plot_mt` 记录机翻节选的目标语言。片名机翻和剧情机翻各自标注。使用 [Argos Translate](https://github.com/argosopentech/argos-translate) 离线生成补充资料，运行应用时无需安装模型。机翻可能误解人名、专有名词和剧情，详情页可展开原文。
+- 加载海报时优先读取本地缩略图。外部海报失效或超时后，浏览器会尝试可用的其他来源或尺寸，再考虑标注为剧照的背景图。搜索不会因图片失效而丢掉作品。自备有权使用的图片可以放在外部目录下的 `web/posters/<work_id>.jpg`，并通过 `python server.py --media 目录路径` 启动。
+- 执行 `python audit_catalog.py` 检查片名、译名标记和图片来源。用 `python audit_catalog.py --media 目录路径 --report local/posters.csv` 导出仅剩已知不稳定图源、没有本地缩略图的作品。报告只检查元数据和本地文件，网络可用性需要浏览器单独验证。

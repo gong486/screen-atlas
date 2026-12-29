@@ -82,7 +82,7 @@ async function socialLibrary() {
   for (const list of lists) {
     const target = root.querySelector('[data-value="' + list.id + '"] .listArt')
     if (target) target.innerHTML = list.items.slice(0, 3).reverse().map(k => records.get(k)).filter(Boolean)
-      .map(w => `<span data-id="${w.work_id}">${image(w)}</span>`).join('')
+      .map(w => `<span data-id="${w.work_id}" data-initial="${esc(Array.from(title(w))[0])}">${image(w)}</span>`).join('')
   }
 }
 
@@ -119,7 +119,7 @@ async function socialHistory(id) {
 }
 
 function reviewRow(c, admin = false) {
-  return `<article class="review">${admin?`<button data-open="${esc(c.key)}">${esc(c.title)}</button>`:''}
+  return `<article class="review">${admin?`<button data-open="${esc(c.key)}">${esc(eng?c.title_en:c.title)}</button>`:''}
  ${persona(c)}<small><span>${'★'.repeat(c.rating)}</span>　${new Date(c.created*1000).toLocaleDateString(eng?'en-US':'zh-CN')}</small>
  <p>${esc(c.text)}</p>${admin?actionButton(c.hidden?'unhide':'hide',c.hidden?t('恢复显示','Restore'):t('隐藏','Hide'),c.id):''}</article>`
 }

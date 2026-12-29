@@ -31,6 +31,28 @@ class Recommendations(unittest.TestCase):
             self.assertEqual(self.c.search(query)["items"][0]["work_id"], self.seed)
         self.assertEqual(self.c.search("---")["total"], 0)
 
+    def test_display_languages(self):
+        for w in self.c.cards.values():
+            self.assertRegex(w["zh"], "[一-鿿]")
+            self.assertNotRegex(w["zh"], r"维基百科|原始内容存档|维基文库|[{}]")
+            self.assertTrue(w["title"].strip())
+            self.assertNotRegex(w["title"], "[一-鿿ぁ-ヺ가-힣]")
+            if w["series"]:
+                self.assertRegex(w["series_zh"], "[一-鿿]")
+                self.assertNotRegex(w["series_en"], "[一-鿿ぁ-ヺ가-힣]")
+            for field in ("alternate", "still"):
+                if field in w:
+                    self.assertRegex(w[field], r"^https://(image[.]tmdb[.]org|images[.]metahub[.]space)/")
+                    self.assertNotEqual(w[field], w["cover"])
+
+    def test_localized_search(self):
+        for query in ("哪吒之魔童闹海", "哪吒2", "Ne Zha 2"):
+            item = self.c.search(query)["items"][0]
+            self.assertEqual(item["work_id"], "jw_db34780991")
+            self.assertEqual(item["title"], "Ne Zha 2")
+            self.assertNotIn("doubanio", item["cover"])
+        self.assertEqual(self.c.cards["jw_db36151692"]["title"], "The Pig, the Snake and the Pigeon")
+
     def test_motifs(self):
         self.assertNotIn("梦境与潜意识", motifs("A boy dreams of becoming a musician.", ["music"]))
         self.assertIn("梦境与潜意识", motifs("A thief infiltrates the subconscious.", ["scifi"]))

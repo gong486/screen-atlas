@@ -1,6 +1,7 @@
 """Content retrieval and dual-lane reranking, without a remote model."""
 
 import gzip
+from hashlib import sha256
 import json
 import re
 from collections import defaultdict
@@ -30,7 +31,16 @@ def cosine(a, b):
 
 class Catalog:
     def __init__(self, index=ROOT / "data/index.json.gz", media=None):
-        rows = json.loads(gzip.decompress(index.read_bytes()))
+        packed = index.read_bytes()
+        rows = json.loads(gzip.decompress(packed))
+        # The overlay belongs to this snapshot. Never join it onto a custom index.
+        editions = {}
+        if index.resolve() == (ROOT / "data/index.json.gz").resolve():
+            path = index.with_name("editions.json.gz")
+            if path.exists():
+                overlay = json.loads(gzip.decompress(path.read_bytes()))
+                if overlay.get("index_sha256") == sha256(packed).hexdigest():
+                    editions = overlay["entries"]
         self.cards = {}
         self.candidates = lru_cache(maxsize=64)(self._candidates)
         self.index = {field: defaultdict(list) for field in ("baseline", "vector")}
@@ -55,10 +65,14 @@ class Catalog:
             self.popularity[k] = popularity(row)
             if row["series"]:
                 self.series[row["series"]].append(k)
+            originals = [row["title"], row["zh"], *row.pop("aliases")]
+            row.update(editions.pop(k, {}))
+            if originals[0] != row["title"]:
+                row["catalog_title"] = originals[0]
             row["zh"] = row["zh"] or row["title"]
-            self.searchable[k] = tuple(
-                clean(t) for t in [row["title"], row["zh"], *row.pop("aliases"), row["series"]]
-            )
+            names = [row["title"], row["zh"], *originals, row["series"],
+                     row.get("series_zh", ""), row.get("series_en", "")]
+            self.searchable[k] = tuple(dict.fromkeys(clean(t) for t in names if t))
             self.features[k] = tuple(set(row[name]) for name in ("genres", "tags", "keys"))
             for name, postings in self.index.items():
                 values = dict(row.pop(name))

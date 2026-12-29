@@ -29,7 +29,7 @@ from themes import EN_MOTIFS
 
 LIMIT = 1500000
 DATABASE = ROOT / "local/accounts.sqlite3"
-CSP = "default-src 'self'; img-src 'self' https://image.tmdb.org https://images.metahub.space https://*.doubanio.com https://static.tvmaze.com; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+CSP = "default-src 'self'; img-src 'self' https://image.tmdb.org https://images.metahub.space https://live.metahub.space https://*.doubanio.com https://static.tvmaze.com; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 STATIC = {
     "/app.js": "text/javascript",
     "/social.js": "text/javascript",
@@ -194,6 +194,7 @@ class Application:
             for review in result["comments"]:
                 card = c.cards.get(review["key"], {})
                 review["title"] = card.get("zh") or card.get("title", "")
+                review["title_en"] = card.get("title", "")
         return reply(result, cookie=cookie)
 
     def read(self, path, q, origin):
